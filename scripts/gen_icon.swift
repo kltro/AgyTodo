@@ -41,7 +41,7 @@ func renderIcon(size: Int, scale: Int, filename: String) {
     )!
     grad.draw(in: path, angle: -45)
 
-    if let sym = NSImage(systemSymbolName: "checklist", accessibilityDescription: nil) {
+    if let sym = NSImage(systemSymbolName: "square.grid.2x2.fill", accessibilityDescription: nil) {
         let cfg = NSImage.SymbolConfiguration(pointSize: CGFloat(px) * 0.46, weight: .bold)
             .applying(.init(paletteColors: [.white]))
         let configured = sym.withSymbolConfiguration(cfg) ?? sym

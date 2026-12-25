@@ -1,10 +1,16 @@
-# AgyTodo
+# AgyDock（原 AgyTodo）
 
-轻量级、纯本地、零第三方服务依赖的 macOS 原生 SwiftUI 桌面待办应用与 CLI 工具，专为与 Google Antigravity 协同工作流设计。
+轻量级、纯本地、零第三方服务依赖的 macOS 原生 SwiftUI 双板块桌面浮窗应用与 CLI 工具，专为与 Google Antigravity 协同工作流设计，集成 **「待办」** 与 **「Token 统计」** 两大板块。
 
 ## 特性
 
-- **纯本地实时同步（零轮询 / 零定时器）**：数据存储于 `~/.gemini/todo/todos.json`，应用通过 macOS 内核 `DispatchSource` 文件目录事件监听变更并秒级刷新 UI。
+- **双板块桌面浮窗（「待办 | Token」）**：顶部栏一键在待办管理与 Token 用量统计之间切换，共用三态窗口层级、双透明度调节与自由缩放能力。
+- **Token 精确统计（增量缓存 / 零轮询）**：
+  - 按需扫描本地 `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` 中的 `PLANNER_RESPONSE` 与 `CHECKPOINT` 事件，按文件 `(mtime, size)` 缓存至 `~/.gemini/todo/token_cache.json`，二次刷新毫秒级完成。
+  - 支持 **今日 / 近 7 天 / 近 30 天 / 全部** 四档时间范围，展示 **总 Token、净消耗（新输入 + 输出）、缓存读取与命中率、调用次数与会话数** 2×2 KPI 卡。
+  - 提供 **每日趋势条形图**（支持 `总计 / 去缓存` 口径切换，点击任意天展开精确明细）、**模型分布排行**（点击展开 4 项精确数字）以及 **消耗最高对话 Top 5**（自动归并子代理并支持一键回原对话）。
+  - 底部状态栏支持一键 **「复制汇总」**。
+- **纯本地实时同步（零轮询 / 零定时器）**：待办数据存储于 `~/.gemini/todo/todos.json`，应用通过 macOS 内核 `DispatchSource` 文件目录事件监听变更并秒级刷新 UI（兼容既有 `bin/agy-todo` CLI）。
 - **贴桌面层固定 + 交互即清晰**：
   - **贴桌面层（默认）**：固定在桌面壁纸之上、普通应用窗口之下，不可拖动误触；平时淡化至可自定义透明度，鼠标悬停或点击时平滑切换至实底清晰状态。
   - **始终置顶 / 普通窗口**：支持一键在三种窗口层级间切换；在非贴桌面层模式下可自由拖动位置与缩放窗口尺寸，位置与模式自动持久化记忆。
@@ -23,13 +29,15 @@
 ├── resources/
 │   └── Info.plist           # macOS 应用元数据配置
 ├── scripts/
-│   ├── build.sh             # 一键生成图标、编译、签名并安装至 /Applications/AgyTodo.app
+│   ├── build.sh             # 一键生成图标、编译、签名并安装至 /Applications/AgyDock.app
 │   └── gen_icon.swift       # 生成矢量圆角图标集
 └── src/
     ├── AppMain.swift        # 窗口管理、三态层级、焦点/悬停透明度与菜单栏入口
-    ├── Models.swift         # 数据模型与项目配色映射
+    ├── Models.swift         # 待办与 Token 数据模型、格式化工具与项目配色映射
     ├── TodoStore.swift      # 本地 JSON 读写、目录事件监听、Antigravity 唤起
-    └── Views.swift          # SwiftUI 毛玻璃浮窗、卡片详情、编辑器与透明度面板
+    ├── TokenStore.swift     # transcript.jsonl 增量流式扫描、缓存与 SQLite 会话标题关联
+    ├── TokenViews.swift     # Token 统计看板（KPI、每日趋势、模型分布、Top 5 对话）
+    └── Views.swift          # 双板块 SwiftUI 毛玻璃浮窗、待办卡片、编辑器与透明度面板
 ```
 
 ## 快速构建与安装
@@ -41,7 +49,7 @@ chmod +x scripts/build.sh
 ./scripts/build.sh --launch
 ```
 
-构建产物默认安装至 `/Applications/AgyTodo.app`，`--launch` 参数会在构建完成后自动启动应用。
+构建产物默认安装至 `/Applications/AgyDock.app`，`--launch` 参数会在构建完成后自动启动应用（并自动清理旧 `/Applications/AgyTodo.app`）。
 
 ## CLI 使用说明
 

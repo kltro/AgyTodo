@@ -132,3 +132,177 @@ enum ProjectStyle {
         return palette[Int(hash % UInt64(palette.count))]
     }
 }
+
+enum DockSection: String, CaseIterable, Identifiable {
+    case todo
+    case token
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .todo: return "待办"
+        case .token: return "Token"
+        }
+    }
+}
+
+enum TokenRange: String, CaseIterable, Identifiable {
+    case today
+    case last7Days
+    case last30Days
+    case all
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .today: return "今日"
+        case .last7Days: return "近 7 天"
+        case .last30Days: return "近 30 天"
+        case .all: return "全部"
+        }
+    }
+
+    var dayCount: Int? {
+        switch self {
+        case .today: return 1
+        case .last7Days: return 7
+        case .last30Days: return 30
+        case .all: return nil
+        }
+    }
+}
+
+enum TokenMetricMode: String, CaseIterable, Identifiable {
+    case total
+    case net
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .total: return "总计"
+        case .net: return "去缓存"
+        }
+    }
+}
+
+struct TokenTotals: Codable, Equatable {
+    var calls: Int = 0
+    var inputTokens: Int64 = 0
+    var cacheReadTokens: Int64 = 0
+    var outputTokens: Int64 = 0
+
+    var netTokens: Int64 {
+        inputTokens + outputTokens
+    }
+
+    var totalTokens: Int64 {
+        inputTokens + cacheReadTokens + outputTokens
+    }
+
+    var cacheHitRate: Double {
+        let prompt = inputTokens + cacheReadTokens
+        guard prompt > 0 else { return 0 }
+        return Double(cacheReadTokens) / Double(prompt)
+    }
+
+    mutating func add(_ other: TokenTotals) {
+        calls += other.calls
+        inputTokens += other.inputTokens
+        cacheReadTokens += other.cacheReadTokens
+        outputTokens += other.outputTokens
+    }
+
+    mutating func add(input: Int64, cacheRead: Int64, output: Int64) {
+        calls += 1
+        inputTokens += input
+        cacheReadTokens += cacheRead
+        outputTokens += output
+    }
+}
+
+struct DailyTokenRow: Identifiable, Equatable {
+    var day: String
+    var shortLabel: String
+    var totals: TokenTotals
+
+    var id: String { day }
+}
+
+struct ModelTokenRow: Identifiable, Equatable {
+    var model: String
+    var totals: TokenTotals
+    var share: Double
+
+    var id: String { model }
+}
+
+struct ConversationTokenRow: Identifiable, Equatable {
+    var conversationId: String
+    var title: String
+    var totals: TokenTotals
+
+    var id: String { conversationId }
+}
+
+struct TokenSnapshot: Equatable {
+    var range: TokenRange
+    var totals: TokenTotals
+    var activeConversationCount: Int
+    var totalConversationCount: Int
+    var dailyRows: [DailyTokenRow]
+    var modelRows: [ModelTokenRow]
+    var topConversations: [ConversationTokenRow]
+    var updatedAt: Date?
+
+    static func empty(range: TokenRange = .last7Days) -> TokenSnapshot {
+        TokenSnapshot(
+            range: range,
+            totals: TokenTotals(),
+            activeConversationCount: 0,
+            totalConversationCount: 0,
+            dailyRows: [],
+            modelRows: [],
+            topConversations: [],
+            updatedAt: nil
+        )
+    }
+}
+
+enum TokenFormat {
+    private static let numberFormatter: NumberFormatter = {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.groupingSeparator = ","
+        return f
+    }()
+
+    static func exact(_ value: Int64) -> String {
+        numberFormatter.string(from: NSNumber(value: value)) ?? "\(value)"
+    }
+
+    static func exactInt(_ value: Int) -> String {
+        numberFormatter.string(from: NSNumber(value: value)) ?? "\(value)"
+    }
+
+    static func compact(_ value: Int64) -> String {
+        let absVal = abs(Double(value))
+        let sign = value < 0 ? "-" : ""
+        if absVal >= 1_000_000_000 {
+            return String(format: "%@%.2fB", sign, absVal / 1_000_000_000.0)
+        }
+        if absVal >= 1_000_000 {
+            return String(format: "%@%.1fM", sign, absVal / 1_000_000.0)
+        }
+        if absVal >= 1_000 {
+            return String(format: "%@%.1fK", sign, absVal / 1_000.0)
+        }
+        return "\(value)"
+    }
+
+    static func percent(_ ratio: Double) -> String {
+        String(format: "%.1f%%", ratio * 100.0)
+    }
+}

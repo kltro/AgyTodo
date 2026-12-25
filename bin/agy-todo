@@ -7,7 +7,8 @@ import subprocess
 import sys
 
 DATA_FILE = os.path.expanduser("~/.gemini/todo/todos.json")
-APP_PATH = "/Applications/AgyTodo.app"
+APP_PATH = "/Applications/AgyDock.app"
+LEGACY_APP_PATH = "/Applications/AgyTodo.app"
 PRIORITY_ORDER = {"urgent": 0, "high": 1, "medium": 2, "low": 3, "none": 4}
 
 
@@ -278,10 +279,11 @@ def cmd_delete(args: argparse.Namespace) -> int:
 
 
 def cmd_open(_: argparse.Namespace) -> int:
-    if not os.path.exists(APP_PATH):
+    target = APP_PATH if os.path.exists(APP_PATH) else LEGACY_APP_PATH
+    if not os.path.exists(target):
         print(f"错误：未找到桌面应用 {APP_PATH}", file=sys.stderr)
         return 1
-    subprocess.run(["/usr/bin/open", "-a", APP_PATH], check=True)
+    subprocess.run(["/usr/bin/open", "-a", target], check=True)
     return 0
 
 

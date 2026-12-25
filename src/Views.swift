@@ -178,8 +178,9 @@ private enum EditorTarget: Identifiable {
     }
 }
 
-struct TodoRootView: View {
+struct AgyDockRootView: View {
     @ObservedObject var store: TodoStore
+    @ObservedObject var tokenStore: TokenStore
     var onMinimize: () -> Void
     var onHoverChanged: (Bool) -> Void
 
@@ -207,12 +208,19 @@ struct TodoRootView: View {
 
             VStack(spacing: 0) {
                 headerBar
-                projectTabsBar
-                if let banner = store.bannerMessage {
-                    bannerView(banner)
+                if store.activeSection == .todo {
+                    projectTabsBar
+                    if let banner = store.bannerMessage {
+                        bannerView(banner)
+                    }
+                    Divider().opacity(0.22)
+                    mainListArea
+                } else {
+                    if let banner = store.bannerMessage {
+                        bannerView(banner)
+                    }
+                    TokenDashboardView(tokenStore: tokenStore, todoStore: store)
                 }
-                Divider().opacity(0.22)
-                mainListArea
             }
         }
         .onHover { hovering in
@@ -280,30 +288,10 @@ struct TodoRootView: View {
 
     private var headerBar: some View {
         HStack(spacing: 8) {
-            ZStack(alignment: .leading) {
-                WindowDragHandle(isDraggable: store.windowMode != .desktop)
+            sectionSwitcher
 
-                HStack(spacing: 8) {
-                    Image(systemName: store.windowMode == .desktop ? "pin.slash" : "checklist")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.secondary)
-
-                    Text("开发待办")
-                        .font(.system(size: 13.5, weight: .semibold))
-
-                    Text("\(store.openCount)")
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(Color.accentColor.opacity(0.18))
-                        .foregroundStyle(Color.accentColor)
-                        .clipShape(Capsule())
-
-                    Spacer(minLength: 4)
-                }
-                .allowsHitTesting(false)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            WindowDragHandle(isDraggable: store.windowMode != .desktop)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             Button {
                 store.windowMode = store.windowMode.next
@@ -416,24 +404,45 @@ struct TodoRootView: View {
                 }
             }
 
-            Button {
-                store.showCompleted.toggle()
-            } label: {
-                Image(systemName: store.showCompleted ? "checkmark.circle.fill" : "checkmark.circle")
-                    .font(.system(size: 13))
-                    .foregroundStyle(store.showCompleted ? Color.accentColor : Color.secondary)
-            }
-            .buttonStyle(.plain)
-            .help(store.showCompleted ? "隐藏已完成" : "显示已完成")
+            if store.activeSection == .todo {
+                Button {
+                    store.showCompleted.toggle()
+                } label: {
+                    Image(systemName: store.showCompleted ? "checkmark.circle.fill" : "checkmark.circle")
+                        .font(.system(size: 13))
+                        .foregroundStyle(store.showCompleted ? Color.accentColor : Color.secondary)
+                }
+                .buttonStyle(.plain)
+                .help(store.showCompleted ? "隐藏已完成" : "显示已完成")
 
-            Button {
-                editorTarget = .create
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 13, weight: .semibold))
+                Button {
+                    editorTarget = .create
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+                .help("新建待办")
+            } else {
+                Button {
+                    let force = NSEvent.modifierFlags.contains(.option)
+                    tokenStore.refresh(forceFullRescan: force)
+                } label: {
+                    if tokenStore.isScanning {
+                        ProgressView()
+                            .controlSize(.small)
+                            .scaleEffect(0.72)
+                            .frame(width: 14, height: 14)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(tokenStore.isScanning)
+                .help("刷新 Token 统计（按住 ⌥ 点击可强制全量重扫）")
             }
-            .buttonStyle(.plain)
-            .help("新建待办")
 
             Button {
                 onMinimize()
@@ -447,6 +456,53 @@ struct TodoRootView: View {
         }
         .padding(.horizontal, 14)
         .frame(height: 40)
+    }
+
+    private var sectionSwitcher: some View {
+        HStack(spacing: 2) {
+            ForEach(DockSection.allCases) { section in
+                let isSelected = store.activeSection == section
+                Button {
+                    store.activeSection = section
+                    if section == .token {
+                        tokenStore.refreshIfNeeded()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: section == .todo ? "checklist" : "chart.bar.xaxis")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text(section.label)
+                            .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                        if section == .todo {
+                            Text("\(store.openCount)")
+                                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                .padding(.horizontal, 4.5)
+                                .padding(.vertical, 0.5)
+                                .background(
+                                    isSelected
+                                        ? Color.accentColor.opacity(0.22)
+                                        : Color.primary.opacity(0.08)
+                                )
+                                .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                                .clipShape(Capsule())
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(isSelected ? Color.primary.opacity(store.isVisuallyActive ? 0.12 : 0.18) : Color.clear)
+                    )
+                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Color.primary.opacity(0.06))
+        )
     }
 
     private var projectTabsBar: some View {

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-final class TodoWindow: NSWindow {
+final class DockWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
@@ -16,7 +16,8 @@ final class TodoWindow: NSWindow {
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let store = TodoStore()
-    private var window: TodoWindow?
+    private let tokenStore = TokenStore()
+    private var window: DockWindow?
     private var statusItem: NSStatusItem?
     private var isWindowFocused = false
     private var isHovering = false
@@ -48,7 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func setupStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
-            button.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: "AgyTodo")
+            button.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: "AgyDock")
             button.imagePosition = .imageLeading
             button.target = self
             button.action = #selector(statusBarClicked(_:))
@@ -77,8 +78,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func showStatusMenu() {
         let menu = NSMenu()
-        let toggleTitle = (window?.isVisible == true) ? "隐藏待办浮窗" : "显示待办浮窗"
+        let toggleTitle = (window?.isVisible == true) ? "隐藏 AgyDock 浮窗" : "显示 AgyDock 浮窗"
         menu.addItem(NSMenuItem(title: toggleTitle, action: #selector(menuToggleWindow), keyEquivalent: ""))
+        menu.addItem(.separator())
+
+        let todoItem = NSMenuItem(title: "切换到：待办", action: #selector(menuSelectSection(_:)), keyEquivalent: "")
+        todoItem.representedObject = DockSection.todo.rawValue
+        todoItem.state = (store.activeSection == .todo) ? .on : .off
+        menu.addItem(todoItem)
+
+        let tokenItem = NSMenuItem(title: "切换到：Token 统计", action: #selector(menuSelectSection(_:)), keyEquivalent: "")
+        tokenItem.representedObject = DockSection.token.rawValue
+        tokenItem.state = (store.activeSection == .token) ? .on : .off
+        menu.addItem(tokenItem)
+
         menu.addItem(.separator())
 
         for mode in WindowMode.allCases {
@@ -92,7 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(NSMenuItem(title: "重置透明度（58% / 100%）", action: #selector(menuResetOpacity), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "打开数据目录 (~/.gemini/todo)", action: #selector(menuOpenDataDir), keyEquivalent: ""))
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "退出 AgyTodo", action: #selector(menuQuit), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: "退出 AgyDock", action: #selector(menuQuit), keyEquivalent: "q"))
 
         statusItem?.menu = menu
         statusItem?.button?.performClick(nil)
@@ -101,6 +114,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func menuToggleWindow() {
         toggleWindow()
+    }
+
+    @objc private func menuSelectSection(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let section = DockSection(rawValue: raw) else { return }
+        store.activeSection = section
+        if section == .token {
+            tokenStore.refreshIfNeeded()
+        }
+        showWindow(activateApp: true)
     }
 
     @objc private func menuSelectMode(_ sender: NSMenuItem) {
@@ -124,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func setupWindow() {
         let initialFrame = loadSavedFrame() ?? defaultRightDockedFrame()
-        let win = TodoWindow(
+        let win = DockWindow(
             contentRect: initialFrame,
             styleMask: [.titled, .resizable, .fullSizeContentView],
             backing: .buffered,
@@ -143,8 +166,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         win.isMovable = true
         win.isMovableByWindowBackground = true
 
-        let rootView = TodoRootView(
+        let rootView = AgyDockRootView(
             store: store,
+            tokenStore: tokenStore,
             onMinimize: { [weak self] in
                 self?.window?.orderOut(nil)
             },
@@ -279,8 +303,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 }
 
 @main
-enum AgyTodoEntry {
+enum AgyDockEntry {
     static func main() {
+        if CommandLine.arguments.contains("--verify-tokens") {
+            TokenStore.runVerificationDump()
+            return
+        }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate

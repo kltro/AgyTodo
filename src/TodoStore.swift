@@ -53,6 +53,7 @@ final class TodoStore: ObservableObject {
             onOpacityChanged?()
         }
     }
+    @Published var activeSection: DockSection = .todo
     @Published var isVisuallyActive: Bool = false
 
     private(set) var projects: [String] = []
@@ -339,18 +340,27 @@ final class TodoStore: ObservableObject {
     }
 
     func jumpToConversation(item: TodoItem) {
-        let copyText = item.conversationTitle.isEmpty ? item.conversationId : item.conversationTitle
+        jumpToConversation(conversationId: item.conversationId, conversationTitle: item.conversationTitle)
+    }
+
+    func jumpToConversation(conversationId: String, conversationTitle: String) {
+        let copyText = conversationTitle.isEmpty ? conversationId : conversationTitle
         guard !copyText.isEmpty else {
-            bannerMessage = "该待办未关联来源对话"
+            bannerMessage = "未关联来源对话"
             return
         }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(copyText, forType: .string)
 
-        let displayName = item.conversationTitle.isEmpty ? item.conversationId : item.conversationTitle
-        bannerMessage = "已复制「\(displayName)」· 请在 Antigravity 按 ⌘K 粘贴回车定位"
+        bannerMessage = "已复制「\(copyText)」· 请在 Antigravity 按 ⌘K 粘贴回车定位"
 
         activateAntigravity()
+    }
+
+    func copyTextToClipboard(_ text: String, banner: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        bannerMessage = banner
     }
 
     private func activateAntigravity() {
