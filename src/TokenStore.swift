@@ -90,6 +90,7 @@ final class TokenStore: ObservableObject {
 
     private nonisolated static let cacheVersion = 4
     private nonisolated static let maxActiveGapSeconds: TimeInterval = 1800 // 相邻事件间隔 > 30 分钟不计入活跃时长
+    private nonisolated static let autoRefreshInterval: TimeInterval = 30 // 交互触发自动增量刷新的最小节流间隔（秒）
 
     @Published var subTab: TokenSubTab = .stats
     @Published var selectedRange: TokenRange = .last7Days {
@@ -159,9 +160,15 @@ final class TokenStore: ObservableObject {
     private var hasLoadedOnce = false
     private let scanQueue = DispatchQueue(label: "com.agydock.token-scanner", qos: .utility)
 
-    func refreshIfNeeded() {
-        guard !hasLoadedOnce else { return }
-        hasLoadedOnce = true
+    func refreshIfNeeded(minInterval: TimeInterval = TokenStore.autoRefreshInterval) {
+        guard !isScanning else { return }
+        if !hasLoadedOnce {
+            refresh(forceFullRescan: false)
+            return
+        }
+        if let updated = lastUpdatedAt, Date().timeIntervalSince(updated) < minInterval {
+            return
+        }
         refresh(forceFullRescan: false)
     }
 

@@ -199,6 +199,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             onHoverChanged: { [weak self] hovering in
                 self?.isHovering = hovering
                 self?.updateWindowOpacity(animated: true)
+                if hovering && self?.store.activeSection == .token {
+                    self?.tokenStore.refreshIfNeeded()
+                }
             }
         )
         let hostingView = ClickThroughHostingView(rootView: rootView)
@@ -274,6 +277,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) {
         isWindowFocused = true
         updateWindowOpacity(animated: true)
+        if store.activeSection == .token {
+            tokenStore.refreshIfNeeded()
+        }
     }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -297,6 +303,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             win.makeKeyAndOrderFront(nil)
         } else {
             win.orderFrontRegardless()
+        }
+        if store.activeSection == .token {
+            tokenStore.refreshIfNeeded()
         }
     }
 

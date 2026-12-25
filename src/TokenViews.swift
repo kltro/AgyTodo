@@ -51,6 +51,7 @@ struct TokenDashboardView: View {
                         withAnimation(.easeInOut(duration: 0.14)) {
                             tokenStore.subTab = tab
                         }
+                        tokenStore.refreshIfNeeded()
                     } label: {
                         Text(tab.label)
                             .dockFont(11.5, weight: isSelected ? .semibold : .medium, maxScale: 1.15)
