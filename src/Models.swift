@@ -510,11 +510,11 @@ struct ActiveInterval: Codable, Equatable {
 
 enum TokenFormat {
     static func exact(_ value: Int64) -> String {
-        value.formatted(.number.grouping(.automatic).locale(Locale(identifier: "en_US_POSIX")))
+        value.formatted(.number.grouping(.automatic).locale(Locale(identifier: "en_US")))
     }
 
     static func exactInt(_ value: Int) -> String {
-        value.formatted(.number.grouping(.automatic).locale(Locale(identifier: "en_US_POSIX")))
+        value.formatted(.number.grouping(.automatic).locale(Locale(identifier: "en_US")))
     }
 
     static func chineseCompact(_ value: Int64) -> String {

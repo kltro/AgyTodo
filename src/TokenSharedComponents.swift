@@ -156,26 +156,68 @@ struct CompactDayDetailStrip: View {
     let totals: TokenTotals
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2.5) {
-            HStack {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
                 Text(label)
-                    .fontWeight(.semibold)
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.primary)
                 Spacer()
                 Text("总 \(TokenFormat.chineseCompact(totals.totalTokens)) · \(TokenFormat.exactInt(totals.calls)) 次")
-                    .fontWeight(.semibold)
-                    .foregroundStyle(.primary)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .monospacedDigit()
+                    .foregroundStyle(.primary)
             }
-            Text("入 \(TokenFormat.exact(totals.inputTokens)) · 缓存 \(TokenFormat.exact(totals.cacheReadTokens))（\(TokenFormat.percent(totals.cacheHitRate))）· 出 \(TokenFormat.exact(totals.outputTokens))")
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .fixedSize(horizontal: false, vertical: true)
+
+            Divider().opacity(0.14)
+
+            HStack(spacing: 8) {
+                metricBadge(
+                    dotColor: Color(red: 0.24, green: 0.76, blue: 0.52),
+                    title: "新输入",
+                    value: TokenFormat.chineseCompact(totals.inputTokens)
+                )
+                metricBadge(
+                    dotColor: Color(red: 0.15, green: 0.71, blue: 0.81),
+                    title: "缓存 \(TokenFormat.percent(totals.cacheHitRate))",
+                    value: TokenFormat.chineseCompact(totals.cacheReadTokens)
+                )
+                metricBadge(
+                    dotColor: Color(red: 0.95, green: 0.60, blue: 0.29),
+                    title: "输出",
+                    value: TokenFormat.chineseCompact(totals.outputTokens)
+                )
+            }
         }
-        .font(.system(size: 10, design: .monospaced))
-        .padding(7)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 8)
         .background(Color.primary.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+        )
+        .help("精确：新输入 \(TokenFormat.exact(totals.inputTokens)) · 缓存 \(TokenFormat.exact(totals.cacheReadTokens))（\(TokenFormat.percent(totals.cacheHitRate))）· 输出 \(TokenFormat.exact(totals.outputTokens))")
+    }
+
+    private func metricBadge(dotColor: Color, title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 5, height: 5)
+                Text(title)
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Text(value)
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.primary.opacity(0.92))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

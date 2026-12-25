@@ -8,7 +8,7 @@
 - **Token 精确统计（「统计 | 概览 | 分析」三子页 · 增量缓存 / 零轮询）**：
   - 按需扫描本地 `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` 中的 `PLANNER_RESPONSE`、`CHECKPOINT` 与 `USER_INPUT` 事件（含 `tool_calls` 与活跃时间区间合并），按文件 `(mtime, size)` 增量缓存至 `~/.gemini/todo/token_cache.json`（v4）。
   - **统计页（默认）**：`今日 / 近 7 天 / 近 30 天 / 全部` 四档筛选 + 2×2 KPI 卡（总 Token / 净消耗 / 缓存读取 / 调用次数）+ 每日趋势（`总计 / 去缓存` 切换）+ 模型分布（点击展开精确明细）+ 消耗最高对话 Top 5。
-  - **概览页**：Codex 风格 3×2 统一成就指标卡（累计 Token、峰值 Token、最长聊天时长、当前/最长连续天数、缓存命中率）+ **Token 活动卡片**（**每日** 26 周钴蓝热力图 / **每周** 12 周柱状图 / **累计** 渐变面积曲线）+ 热门模型 Top 4。
+  - **概览页**：Codex 风格 3×2 统一成就指标卡（累计 Token、峰值 Token、最长聊天时长、当前/最长连续天数、缓存命中率）+ **Token 活动卡片**（**每日** 52 周钴蓝热力图 / **每周** 12 周柱状图 / **累计** 渐变面积曲线）+ 热门模型 Top 4。
   - **分析页**：**用量历史记录**（`7 天 / 30 天` + `按来源 / 按模型 / 按类型` 下拉切换 + `< >` 日期翻页 + 多色堆叠柱状图 + 2 列竖线图例网格）+ **聊天用量排行** + **每周用量**（自然周折叠展开来源/模型/调用/工具/提问明细）+ **工具活动折线图**（`tool_calls` 多线趋势）+ **消息与调用折线图**（`按模型 / 按来源` 多线趋势）。
   - 底部状态栏支持一键 **「复制汇总」**。
 - **纯本地实时同步（零轮询 / 零定时器）**：待办数据存储于 `~/.gemini/todo/todos.json`，应用通过 macOS 内核 `DispatchSource` 文件目录事件监听变更并秒级刷新 UI（兼容既有 `bin/agy-todo` CLI）。
@@ -37,7 +37,7 @@
     ├── Models.swift                # 待办与 Token 数据模型、格式化工具与项目配色映射
     ├── TodoStore.swift             # 本地 JSON 读写、目录事件监听、Antigravity 唤起
     ├── TokenAnalysisView.swift     # 分析子页（用量历史堆叠图、会话排行、每周用量、工具与消息折线图）
-    ├── TokenOverviewView.swift     # 概览子页（3×2 指标卡、26 周热力图、12 周柱图与累计面积曲线）
+    ├── TokenOverviewView.swift     # 概览子页（3×2 指标卡、52 周热力图、12 周柱图与累计面积曲线）
     ├── TokenSharedComponents.swift # 通用毛玻璃卡片、胶囊选择器、悬停行高亮与通用折线图组件
     ├── TokenStatsView.swift        # 统计子页（今日/7天/30天/全部、KPI、趋势、模型与 Top 5 对话）
     ├── TokenStore.swift            # transcript.jsonl 增量流式扫描、区间合并缓存与 SQLite 会话标题关联

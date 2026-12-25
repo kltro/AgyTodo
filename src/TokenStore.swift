@@ -770,7 +770,7 @@ final class TokenStore: ObservableObject {
             .map { ModelTokenRow(model: $0.key, totals: $0.value, share: Double($0.value.totalTokens) / Double(denom)) }
             .sorted { $0.totals.totalTokens > $1.totals.totalTokens }
 
-        // Heatmap: 26 weeks aligned Monday...Sunday ending this week
+        // Heatmap: 52 weeks aligned Monday...Sunday ending this week
         let nonZeroSorted = byDay.values.map(\.totalTokens).filter { $0 > 0 }.sorted()
         let q25 = percentile(nonZeroSorted, p: 0.25)
         let q50 = percentile(nonZeroSorted, p: 0.50)
@@ -784,7 +784,7 @@ final class TokenStore: ObservableObject {
             return 4
         }
 
-        let weekCount = 26
+        let weekCount = 52
         let currentWeekInterval = cal.dateInterval(of: .weekOfYear, for: today)
         let currentWeekStart = currentWeekInterval?.start ?? today
         var heatmapWeeks: [HeatmapWeekColumn] = []

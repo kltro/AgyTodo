@@ -172,64 +172,72 @@ struct TokenOverviewView: View {
                 }
                 .padding(.top, 2)
 
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(alignment: .top, spacing: 3) {
-                                ForEach(tokenStore.heatmapWeeks) { week in
-                                    VStack(spacing: 3) {
-                                        ForEach(0..<7, id: \.self) { rowIdx in
-                                            if let cell = week.cells[rowIdx] {
-                                                let isSelected = selectedHeatmapDayKey == cell.day
-                                                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                                                    .fill(heatmapColor(level: cell.level))
-                                                    .frame(width: 11, height: 11)
-                                                    .overlay(
-                                                        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                                                            .strokeBorder(isSelected ? Color.white : Color.clear, lineWidth: 1.2)
-                                                    )
-                                                    .onTapGesture {
-                                                        selectedHeatmapDayKey = isSelected ? nil : cell.day
-                                                    }
-                                                    .help("\(cell.day)：\(TokenFormat.chineseCompact(cell.totals.totalTokens))（\(TokenFormat.exactInt(cell.totals.calls)) 次）")
-                                            } else {
-                                                Color.clear.frame(width: 11, height: 11)
+                GeometryReader { geo in
+                    ScrollViewReader { proxy in
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(alignment: .top, spacing: 3) {
+                                    ForEach(tokenStore.heatmapWeeks) { week in
+                                        VStack(spacing: 3) {
+                                            ForEach(0..<7, id: \.self) { rowIdx in
+                                                if let cell = week.cells[rowIdx] {
+                                                    let isSelected = selectedHeatmapDayKey == cell.day
+                                                    RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                                        .fill(heatmapColor(level: cell.level))
+                                                        .frame(width: 11, height: 11)
+                                                        .overlay(
+                                                            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                                                .strokeBorder(isSelected ? Color.white : Color.clear, lineWidth: 1.2)
+                                                        )
+                                                        .onTapGesture {
+                                                            selectedHeatmapDayKey = isSelected ? nil : cell.day
+                                                        }
+                                                        .help("\(cell.day)：\(TokenFormat.chineseCompact(cell.totals.totalTokens))（\(TokenFormat.exactInt(cell.totals.calls)) 次）")
+                                                } else {
+                                                    Color.clear.frame(width: 11, height: 11)
+                                                }
                                             }
                                         }
+                                        .id(week.index)
                                     }
-                                    .id(week.index)
                                 }
-                            }
 
-                            HStack(spacing: 3) {
-                                ForEach(tokenStore.heatmapWeeks) { week in
-                                    Group {
-                                        if let label = week.monthLabel {
-                                            Text(label)
-                                                .font(.system(size: 9.5))
-                                                .foregroundStyle(.secondary)
-                                                .fixedSize(horizontal: true, vertical: false)
-                                        } else {
-                                            Text("")
+                                HStack(spacing: 3) {
+                                    ForEach(tokenStore.heatmapWeeks) { week in
+                                        Group {
+                                            if let label = week.monthLabel {
+                                                Text(label)
+                                                    .font(.system(size: 9.5))
+                                                    .foregroundStyle(.secondary)
+                                                    .fixedSize(horizontal: true, vertical: false)
+                                            } else {
+                                                Text("")
+                                            }
                                         }
+                                        .frame(width: 11, alignment: .leading)
                                     }
-                                    .frame(width: 11, alignment: .leading)
+                                }
+                            }
+                            .frame(minWidth: geo.size.width, alignment: .trailing)
+                            .padding(.vertical, 2)
+                        }
+                        .onAppear {
+                            if let last = tokenStore.heatmapWeeks.last?.index {
+                                DispatchQueue.main.async {
+                                    proxy.scrollTo(last, anchor: .trailing)
                                 }
                             }
                         }
-                        .padding(.vertical, 2)
-                    }
-                    .onAppear {
-                        if let last = tokenStore.heatmapWeeks.last?.index {
-                            proxy.scrollTo(last, anchor: .trailing)
-                        }
-                    }
-                    .onChange(of: tokenStore.heatmapWeeks.last?.id) { _, newLast in
-                        if let last = newLast {
-                            proxy.scrollTo(last, anchor: .trailing)
+                        .onChange(of: tokenStore.heatmapWeeks.last?.id) { _, newLast in
+                            if let last = newLast {
+                                DispatchQueue.main.async {
+                                    proxy.scrollTo(last, anchor: .trailing)
+                                }
+                            }
                         }
                     }
                 }
+                .frame(height: 118)
             }
 
             HStack(spacing: 4) {
