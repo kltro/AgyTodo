@@ -287,6 +287,7 @@ struct TokenAnalysisView: View {
     private var chatRankingCard: some View {
         let allRows = tokenStore.analysis.conversations
         let displayed = showAllConversations ? allRows : Array(allRows.prefix(5))
+        let maxConvTokens = max(Int64(1), allRows.first?.totals.totalTokens ?? 1)
 
         return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
@@ -321,6 +322,8 @@ struct TokenAnalysisView: View {
                 VStack(spacing: 0) {
                     ForEach(displayed) { row in
                         let isExpanded = expandedConvID == row.conversationId
+                        let relRatio = Double(row.totals.totalTokens) / Double(maxConvTokens)
+
                         VStack(alignment: .leading, spacing: 5) {
                             HStack(spacing: 6) {
                                 Button {
@@ -328,14 +331,37 @@ struct TokenAnalysisView: View {
                                         expandedConvID = isExpanded ? nil : row.conversationId
                                     }
                                 } label: {
-                                    HStack(spacing: 5) {
-                                        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                                            .font(.system(size: 9, weight: .semibold))
-                                            .foregroundStyle(.secondary)
-                                            .frame(width: 10)
-                                        Text(row.title)
-                                            .font(.system(size: 11.5, weight: .medium))
-                                            .lineLimit(1)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        HStack(spacing: 5) {
+                                            Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                                                .font(.system(size: 9, weight: .semibold))
+                                                .foregroundStyle(.secondary)
+                                                .frame(width: 10)
+                                            Text(row.title)
+                                                .font(.system(size: 11.5, weight: .medium))
+                                                .lineLimit(1)
+                                        }
+
+                                        GeometryReader { geo in
+                                            ZStack(alignment: .leading) {
+                                                Capsule()
+                                                    .fill(Color.primary.opacity(0.07))
+                                                Capsule()
+                                                    .fill(
+                                                        LinearGradient(
+                                                            colors: [
+                                                                Color(red: 0.37, green: 0.66, blue: 1.00),
+                                                                Color(red: 0.22, green: 0.74, blue: 0.97),
+                                                            ],
+                                                            startPoint: .leading,
+                                                            endPoint: .trailing
+                                                        )
+                                                    )
+                                                    .frame(width: max(3, geo.size.width * CGFloat(relRatio)))
+                                            }
+                                        }
+                                        .frame(height: 3)
+                                        .padding(.leading, 15)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .contentShape(Rectangle())
@@ -372,35 +398,8 @@ struct TokenAnalysisView: View {
                             .hoverRowHighlight()
 
                             if isExpanded {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack {
-                                        Text("新输入 / 缓存 / 输出")
-                                        Spacer()
-                                        Text("\(TokenFormat.chineseCompact(row.totals.inputTokens)) / \(TokenFormat.chineseCompact(row.totals.cacheReadTokens)) / \(TokenFormat.chineseCompact(row.totals.outputTokens))")
-                                            .monospacedDigit()
-                                    }
-                                    HStack {
-                                        Text("区间调用 · 活跃时长")
-                                        Spacer()
-                                        Text("\(TokenFormat.exactInt(row.totals.calls)) 次 · \(TokenFormat.duration(row.activeSeconds))")
-                                            .monospacedDigit()
-                                    }
-                                    if !row.topModels.isEmpty {
-                                        HStack {
-                                            Text("主力模型")
-                                            Spacer()
-                                            Text(row.topModels[0].model)
-                                                .lineLimit(1)
-                                                .truncationMode(.middle)
-                                        }
-                                    }
-                                }
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(.secondary)
-                                .padding(7)
-                                .background(Color.primary.opacity(0.05))
-                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                .padding(.bottom, 6)
+                                chatExpandedDetailCard(row)
+                                    .padding(.bottom, 6)
                             }
                         }
                         Divider().opacity(0.12)
@@ -426,10 +425,169 @@ struct TokenAnalysisView: View {
         .dockCard(isActive: todoStore.isVisuallyActive)
     }
 
+    private func chatExpandedDetailCard(_ row: ConversationUsageRow) -> some View {
+        let inputColor = Color(red: 0.24, green: 0.76, blue: 0.52)
+        let cacheColor = Color(red: 0.15, green: 0.71, blue: 0.81)
+        let outputColor = Color(red: 0.95, green: 0.60, blue: 0.29)
+        let convTotal = max(Int64(1), row.totals.totalTokens)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            stackedProportionBar(
+                segments: [
+                    (row.totals.inputTokens, inputColor),
+                    (row.totals.cacheReadTokens, cacheColor),
+                    (row.totals.outputTokens, outputColor),
+                ],
+                height: 5
+            )
+
+            HStack(spacing: 8) {
+                detailMetricCell(
+                    dotColor: inputColor,
+                    title: "新输入",
+                    value: TokenFormat.chineseCompact(row.totals.inputTokens)
+                )
+                detailMetricCell(
+                    dotColor: cacheColor,
+                    title: "缓存 \(TokenFormat.percent(row.totals.cacheHitRate))",
+                    value: TokenFormat.chineseCompact(row.totals.cacheReadTokens)
+                )
+                detailMetricCell(
+                    dotColor: outputColor,
+                    title: "输出",
+                    value: TokenFormat.chineseCompact(row.totals.outputTokens)
+                )
+            }
+            .help("精确：新输入 \(TokenFormat.exact(row.totals.inputTokens)) · 缓存 \(TokenFormat.exact(row.totals.cacheReadTokens)) · 输出 \(TokenFormat.exact(row.totals.outputTokens))")
+
+            Divider().opacity(0.14)
+
+            HStack(spacing: 6) {
+                metaPill(
+                    icon: "bolt.fill",
+                    text: "\(TokenFormat.exactInt(row.totals.calls)) 次调用",
+                    tint: Color(red: 0.37, green: 0.66, blue: 1.00)
+                )
+                metaPill(
+                    icon: "clock",
+                    text: "活跃 \(TokenFormat.duration(row.activeSeconds))",
+                    tint: Color(red: 0.65, green: 0.55, blue: 0.98)
+                )
+                Spacer(minLength: 0)
+            }
+
+            if !row.topModels.isEmpty {
+                let cols = [GridItem(.adaptive(minimum: 145), spacing: 5)]
+                LazyVGrid(columns: cols, alignment: .leading, spacing: 5) {
+                    ForEach(Array(row.topModels.enumerated()), id: \.element.id) { idx, pair in
+                        let c = ProjectStyle.chartColor(index: idx)
+                        let pct = TokenFormat.sharePercent(Double(pair.tokens) / Double(convTotal))
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(c)
+                                .frame(width: 5.5, height: 5.5)
+                            Text(TokenFormat.compactModelName(pair.model))
+                                .font(.system(size: 10, design: .monospaced))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Spacer(minLength: 2)
+                            Text(pct)
+                                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3.5)
+                        .background(c.opacity(0.10))
+                        .clipShape(Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(c.opacity(0.24), lineWidth: 0.5)
+                        )
+                        .help("\(pair.model)：\(TokenFormat.exact(pair.tokens))（\(pct)）")
+                    }
+                }
+            }
+        }
+        .padding(9)
+        .background(Color.primary.opacity(0.045))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+        )
+    }
+
+    private func detailMetricCell(dotColor: Color, title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 5, height: 5)
+                Text(title)
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Text(value)
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.primary.opacity(0.92))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func metaPill(icon: String, text: String, tint: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(tint)
+            Text(text)
+                .font(.system(size: 10, weight: .medium, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.primary.opacity(0.85))
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(tint.opacity(0.10))
+        .clipShape(Capsule())
+    }
+
+    private func stackedProportionBar(segments: [(tokens: Int64, color: Color)], height: CGFloat) -> some View {
+        let valid = segments.filter { $0.tokens > 0 }
+        let total = max(Int64(1), valid.reduce(0) { $0 + $1.tokens })
+
+        return GeometryReader { geo in
+            let gap: CGFloat = 1.5
+            let totalGap = CGFloat(max(0, valid.count - 1)) * gap
+            let usableW = max(8, geo.size.width - totalGap)
+
+            if valid.isEmpty {
+                Capsule().fill(Color.primary.opacity(0.08))
+            } else {
+                HStack(spacing: gap) {
+                    ForEach(Array(valid.enumerated()), id: \.offset) { _, seg in
+                        let w = max(2, usableW * CGFloat(Double(seg.tokens) / Double(total)))
+                        Rectangle()
+                            .fill(seg.color)
+                            .frame(width: w)
+                    }
+                }
+                .clipShape(Capsule())
+            }
+        }
+        .frame(height: height)
+    }
+
     // MARK: - 每周用量
 
     private var weeklyUsageCard: some View {
         let groups = tokenStore.weeklyGroups
+        let maxWeekTokens = max(Int64(1), groups.map(\.totalTokens).max() ?? 1)
+
         return VStack(alignment: .leading, spacing: 8) {
             Text("每周用量")
                 .font(.system(size: 13.5, weight: .semibold))
@@ -450,6 +608,7 @@ struct TokenAnalysisView: View {
                     let hasData = group.totalTokens > 0
                     let defaultExpanded = (idx == 0 && hasData)
                     let isExpanded = weekExpansionOverrides[group.id] ?? defaultExpanded
+                    let weekRatio = Double(group.totalTokens) / Double(maxWeekTokens)
 
                     VStack(alignment: .leading, spacing: 6) {
                         Button {
@@ -458,22 +617,43 @@ struct TokenAnalysisView: View {
                                 weekExpansionOverrides[group.id] = !isExpanded
                             }
                         } label: {
-                            HStack(spacing: 6) {
-                                Text(group.rangeLabel)
-                                    .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                                    .foregroundStyle(hasData ? .primary : .secondary)
-                                if hasData {
-                                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                                        .font(.system(size: 9, weight: .semibold))
-                                        .foregroundStyle(.secondary)
+                            HStack(spacing: 8) {
+                                HStack(spacing: 4) {
+                                    Text(group.rangeLabel)
+                                        .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                                        .foregroundStyle(hasData ? .primary : .secondary)
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                    if hasData {
+                                        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                                            .font(.system(size: 9, weight: .semibold))
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
-                                Spacer()
+                                .frame(width: 118, alignment: .leading)
+
                                 if hasData {
+                                    GeometryReader { geo in
+                                        ZStack(alignment: .leading) {
+                                            Capsule()
+                                                .fill(Color.primary.opacity(0.07))
+                                            Capsule()
+                                                .fill(
+                                                    Color(red: 0.37, green: 0.66, blue: 1.00)
+                                                        .opacity(isExpanded ? 0.95 : 0.62)
+                                                )
+                                                .frame(width: max(4, geo.size.width * CGFloat(weekRatio)))
+                                        }
+                                    }
+                                    .frame(height: 4.5)
+
                                     Text(TokenFormat.chineseCompact(group.totalTokens))
                                         .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                                         .monospacedDigit()
                                         .foregroundStyle(.primary)
+                                        .frame(width: 58, alignment: .trailing)
                                 } else {
+                                    Spacer()
                                     Text("暂无数据")
                                         .font(.system(size: 11))
                                         .foregroundStyle(.secondary)
@@ -487,42 +667,8 @@ struct TokenAnalysisView: View {
                         .hoverRowHighlight()
 
                         if isExpanded && hasData {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(group.subtitle)
-                                    .font(.system(size: 10))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
-                                    .padding(.bottom, 1)
-
-                                if !group.sourceItems.isEmpty {
-                                    Text("按来源")
-                                        .font(.system(size: 10, weight: .medium))
-                                        .foregroundStyle(.secondary)
-                                    ForEach(Array(group.sourceItems.enumerated()), id: \.element.id) { sIdx, item in
-                                        weeklyBreakdownRow(
-                                            item: item,
-                                            color: ProjectStyle.chartColor(index: sIdx),
-                                            isMonospacedLabel: false
-                                        )
-                                    }
-                                }
-
-                                if !group.modelItems.isEmpty {
-                                    Divider().opacity(0.12).padding(.vertical, 1)
-                                    Text("按模型（Top \(group.modelItems.count)）")
-                                        .font(.system(size: 10, weight: .medium))
-                                        .foregroundStyle(.secondary)
-                                    ForEach(Array(group.modelItems.enumerated()), id: \.element.id) { mIdx, item in
-                                        weeklyBreakdownRow(
-                                            item: item,
-                                            color: ProjectStyle.chartColor(index: mIdx),
-                                            isMonospacedLabel: true
-                                        )
-                                    }
-                                }
-                            }
-                            .padding(.horizontal, 4)
-                            .padding(.bottom, 8)
+                            weeklyExpandedCard(group)
+                                .padding(.bottom, 8)
                         }
                     }
                     Divider().opacity(0.14)
@@ -532,29 +678,126 @@ struct TokenAnalysisView: View {
         .dockCard(isActive: todoStore.isVisuallyActive)
     }
 
-    private func weeklyBreakdownRow(item: WeeklyBreakdownItem, color: Color, isMonospacedLabel: Bool) -> some View {
-        let displayLabel = isMonospacedLabel ? TokenFormat.compactModelName(item.label) : item.label
-        return HStack(spacing: 6) {
-            Circle()
-                .fill(color)
-                .frame(width: 5.5, height: 5.5)
-            Text(displayLabel)
-                .font(.system(size: 11, design: isMonospacedLabel ? .monospaced : .default))
-                .foregroundStyle(.primary.opacity(0.88))
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer()
-            Text(TokenFormat.sharePercent(item.share))
-                .font(.system(size: 11, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-            Text(TokenFormat.chineseCompact(item.tokens))
-                .font(.system(size: 10.5, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .frame(width: 58, alignment: .trailing)
+    private func weeklyExpandedCard(_ group: WeeklyUsageGroup) -> some View {
+        let cutoffLabel = group.subtitle.components(separatedBy: " · ").first ?? "该周期"
+
+        return VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(cutoffLabel)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 6) {
+                    metaPill(
+                        icon: "bolt.fill",
+                        text: "\(TokenFormat.exactInt(group.totalCalls)) 次调用",
+                        tint: Color(red: 0.37, green: 0.66, blue: 1.00)
+                    )
+                    metaPill(
+                        icon: "wrench.and.screwdriver.fill",
+                        text: "\(TokenFormat.exactInt(group.toolCallCount)) 次工具",
+                        tint: Color(red: 0.65, green: 0.55, blue: 0.98)
+                    )
+                    metaPill(
+                        icon: "bubble.left.fill",
+                        text: "\(TokenFormat.exactInt(group.userMessages)) 条提问",
+                        tint: Color(red: 0.24, green: 0.76, blue: 0.52)
+                    )
+                    Spacer(minLength: 0)
+                }
+            }
+
+            if !group.sourceItems.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("按来源")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+
+                    stackedProportionBar(
+                        segments: Array(group.sourceItems.enumerated()).map { sIdx, item in
+                            (item.tokens, ProjectStyle.chartColor(index: sIdx))
+                        },
+                        height: 5
+                    )
+
+                    ForEach(Array(group.sourceItems.enumerated()), id: \.element.id) { sIdx, item in
+                        weeklyBreakdownRow(
+                            item: item,
+                            color: ProjectStyle.chartColor(index: sIdx),
+                            isMonospacedLabel: false,
+                            barHeight: 3.5
+                        )
+                    }
+                }
+            }
+
+            if !group.modelItems.isEmpty {
+                Divider().opacity(0.14)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("按模型（Top \(group.modelItems.count)）")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+
+                    ForEach(Array(group.modelItems.enumerated()), id: \.element.id) { mIdx, item in
+                        weeklyBreakdownRow(
+                            item: item,
+                            color: ProjectStyle.chartColor(index: mIdx),
+                            isMonospacedLabel: true,
+                            barHeight: 4
+                        )
+                    }
+                }
+            }
         }
-        .padding(.vertical, 1.5)
+        .padding(9)
+        .background(Color.primary.opacity(0.045))
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+        )
+    }
+
+    private func weeklyBreakdownRow(
+        item: WeeklyBreakdownItem,
+        color: Color,
+        isMonospacedLabel: Bool,
+        barHeight: CGFloat
+    ) -> some View {
+        let displayLabel = isMonospacedLabel ? TokenFormat.compactModelName(item.label) : item.label
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(color)
+                    .frame(width: 6, height: 6)
+                Text(displayLabel)
+                    .font(.system(size: 11, weight: .medium, design: isMonospacedLabel ? .monospaced : .default))
+                    .foregroundStyle(.primary.opacity(0.90))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+                Text(TokenFormat.chineseCompact(item.tokens))
+                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.primary.opacity(0.88))
+                Text(TokenFormat.sharePercent(item.share))
+                    .font(.system(size: 10, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 40, alignment: .trailing)
+            }
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.primary.opacity(0.08))
+                    Capsule()
+                        .fill(color.opacity(0.90))
+                        .frame(width: max(3, geo.size.width * CGFloat(item.share)))
+                }
+            }
+            .frame(height: barHeight)
+        }
         .help("\(item.label)：\(TokenFormat.exact(item.tokens))（\(TokenFormat.sharePercent(item.share))）")
     }
 
