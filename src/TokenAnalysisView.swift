@@ -137,71 +137,80 @@ struct TokenAnalysisView: View {
 
             // 堆叠柱状图
             VStack(spacing: 6) {
-                GeometryReader { geo in
-                    let chartH = geo.size.height
-                    ZStack(alignment: .bottom) {
-                        VStack {
-                            Divider().opacity(0.12)
-                            Spacer()
-                            Divider().opacity(0.12)
-                            Spacer()
-                            Divider().opacity(0.12)
-                            Spacer()
-                            Divider().opacity(0.18)
-                        }
+                HStack(alignment: .top, spacing: 6) {
+                    VStack(alignment: .trailing) {
+                        Text(TokenFormat.chineseCompact(maxCol))
+                        Spacer()
+                        Text(TokenFormat.chineseCompact(maxCol / 2))
+                        Spacer()
+                        Text("0")
+                    }
+                    .font(.system(size: 9, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 42, height: 136, alignment: .trailing)
 
-                        VStack(alignment: .leading) {
-                            Text("峰值 \(TokenFormat.chineseCompact(maxCol))")
-                                .font(.system(size: 9, design: .rounded))
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary.opacity(0.8))
-                                .padding(.top, 2)
-                            Spacer()
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    GeometryReader { geo in
+                        let chartH = geo.size.height
+                        let verticalInset: CGFloat = 4
+                        let usableH = max(12, chartH - verticalInset * 2)
 
-                        HStack(alignment: .bottom, spacing: snap.columns.count > 14 ? 2.5 : 8) {
-                            ForEach(snap.columns) { col in
-                                let colRatio = Double(col.totalTokens) / Double(maxCol)
-                                let totalH = col.totalTokens > 0 ? max(4, (chartH - 14) * CGFloat(colRatio)) : 0
-                                let isSelected = selectedAnalysisDayKey == col.day
-                                let heights = segmentHeights(for: col, totalHeight: totalH)
+                        ZStack(alignment: .bottom) {
+                            VStack {
+                                Divider().opacity(0.12)
+                                Spacer()
+                                Divider().opacity(0.12)
+                                Spacer()
+                                Divider().opacity(0.18)
+                            }
+                            .padding(.vertical, verticalInset)
 
-                                VStack(spacing: 0) {
-                                    Spacer(minLength: 0)
-                                    if !col.segments.isEmpty {
-                                        VStack(spacing: 0) {
-                                            ForEach(Array(col.segments.reversed().enumerated()), id: \.element.id) { idx, seg in
-                                                let revIdx = col.segments.count - 1 - idx
-                                                Rectangle()
-                                                    .fill(ProjectStyle.chartColor(index: seg.colorIndex))
-                                                    .frame(height: heights[revIdx])
+                            HStack(alignment: .bottom, spacing: snap.columns.count > 14 ? 2.5 : 8) {
+                                ForEach(snap.columns) { col in
+                                    let colRatio = Double(col.totalTokens) / Double(maxCol)
+                                    let totalH = col.totalTokens > 0 ? max(4, usableH * CGFloat(colRatio)) : 0
+                                    let isSelected = selectedAnalysisDayKey == col.day
+                                    let heights = segmentHeights(for: col, totalHeight: totalH)
+
+                                    VStack(spacing: 0) {
+                                        Spacer(minLength: 0)
+                                        if !col.segments.isEmpty {
+                                            VStack(spacing: 0) {
+                                                ForEach(Array(col.segments.reversed().enumerated()), id: \.element.id) { idx, seg in
+                                                    let revIdx = col.segments.count - 1 - idx
+                                                    Rectangle()
+                                                        .fill(ProjectStyle.chartColor(index: seg.colorIndex))
+                                                        .frame(height: heights[revIdx])
+                                                }
                                             }
+                                            .clipShape(RoundedRectangle(cornerRadius: snap.columns.count > 14 ? 2 : 4, style: .continuous))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: snap.columns.count > 14 ? 2 : 4, style: .continuous)
+                                                    .strokeBorder(isSelected ? Color.white : Color.clear, lineWidth: 1.2)
+                                            )
+                                            .opacity(hasSelection && !isSelected ? 0.45 : 1.0)
+                                            .frame(maxWidth: snap.columns.count > 14 ? 12 : 24)
+                                        } else {
+                                            Color.clear.frame(height: 2)
                                         }
-                                        .clipShape(RoundedRectangle(cornerRadius: snap.columns.count > 14 ? 2 : 4, style: .continuous))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: snap.columns.count > 14 ? 2 : 4, style: .continuous)
-                                                .strokeBorder(isSelected ? Color.white : Color.clear, lineWidth: 1.2)
-                                        )
-                                        .opacity(hasSelection && !isSelected ? 0.45 : 1.0)
-                                        .frame(maxWidth: snap.columns.count > 14 ? 12 : 24)
-                                    } else {
-                                        Color.clear.frame(height: 2)
                                     }
-                                }
-                                .frame(maxWidth: .infinity)
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    if col.totalTokens > 0 {
-                                        selectedAnalysisDayKey = isSelected ? nil : col.day
+                                    .padding(.bottom, verticalInset)
+                                    .frame(maxWidth: .infinity)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        if col.totalTokens > 0 {
+                                            selectedAnalysisDayKey = isSelected ? nil : col.day
+                                        }
                                     }
+                                    .help("\(col.day)：\(TokenFormat.chineseCompact(col.totalTokens))（\(TokenFormat.exactInt(col.totals.calls)) 次）")
                                 }
-                                .help("\(col.day)：\(TokenFormat.chineseCompact(col.totalTokens))（\(TokenFormat.exactInt(col.totals.calls)) 次）")
                             }
                         }
                     }
+                    .frame(height: 136)
                 }
-                .frame(height: 136)
 
                 if let first = snap.columns.first, let last = snap.columns.last {
                     let mid = snap.columns[snap.columns.count / 2]
@@ -214,6 +223,7 @@ struct TokenAnalysisView: View {
                     }
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
+                    .padding(.leading, 48)
                 }
             }
 
@@ -229,16 +239,19 @@ struct TokenAnalysisView: View {
                 ]
                 LazyVGrid(columns: cols, alignment: .leading, spacing: 10) {
                     ForEach(snap.legend) { item in
+                        let displayCategory = tokenStore.analysisDimension == .model
+                            ? TokenFormat.compactModelName(item.category)
+                            : item.category
                         HStack(alignment: .center, spacing: 7) {
                             RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                                 .fill(ProjectStyle.chartColor(index: item.colorIndex))
                                 .frame(width: 3, height: 30)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(item.category)
+                                Text(displayCategory)
                                     .font(.system(size: 10.5))
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
-                                    .truncationMode(.middle)
+                                    .truncationMode(.tail)
                                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                                     Text(TokenFormat.sharePercent(item.share))
                                         .font(.system(size: 13.5, weight: .semibold, design: .rounded))
@@ -520,15 +533,16 @@ struct TokenAnalysisView: View {
     }
 
     private func weeklyBreakdownRow(item: WeeklyBreakdownItem, color: Color, isMonospacedLabel: Bool) -> some View {
-        HStack(spacing: 6) {
+        let displayLabel = isMonospacedLabel ? TokenFormat.compactModelName(item.label) : item.label
+        return HStack(spacing: 6) {
             Circle()
                 .fill(color)
                 .frame(width: 5.5, height: 5.5)
-            Text(item.label)
+            Text(displayLabel)
                 .font(.system(size: 11, design: isMonospacedLabel ? .monospaced : .default))
                 .foregroundStyle(.primary.opacity(0.88))
                 .lineLimit(1)
-                .truncationMode(.middle)
+                .truncationMode(.tail)
             Spacer()
             Text(TokenFormat.sharePercent(item.share))
                 .font(.system(size: 11, design: .rounded))
@@ -541,6 +555,7 @@ struct TokenAnalysisView: View {
                 .frame(width: 58, alignment: .trailing)
         }
         .padding(.vertical, 1.5)
+        .help("\(item.label)：\(TokenFormat.exact(item.tokens))（\(TokenFormat.sharePercent(item.share))）")
     }
 
     // MARK: - 工具活动与消息折线图

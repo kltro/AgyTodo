@@ -5,6 +5,7 @@ struct TokenOverviewView: View {
     @ObservedObject var todoStore: TodoStore
 
     @State private var selectedHeatmapDayKey: String? = nil
+    @State private var heatmapAnchorIndex: Int = 51
     @State private var selectedWeekStart: String? = nil
     @State private var selectedCumulativeDayKey: String? = nil
 
@@ -151,29 +152,33 @@ struct TokenOverviewView: View {
     }
 
     private var heatmapView: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 5) {
-                // 左侧固定星期参考列（周一=0, 周三=2, 周五=4）
-                VStack(spacing: 3) {
-                    ForEach(0..<7, id: \.self) { rowIdx in
-                        let label: String = {
-                            switch rowIdx {
-                            case 0: return "一"
-                            case 2: return "三"
-                            case 4: return "五"
-                            default: return ""
-                            }
-                        }()
-                        Text(label)
-                            .font(.system(size: 8.5))
-                            .foregroundStyle(.secondary.opacity(0.85))
-                            .frame(width: 12, height: 11, alignment: .center)
-                    }
-                }
-                .padding(.top, 2)
+        let lastWeekIdx = tokenStore.heatmapWeeks.last?.index ?? 0
+        let canStepPrev = heatmapAnchorIndex > 0
+        let canStepNext = heatmapAnchorIndex < lastWeekIdx
 
-                GeometryReader { geo in
-                    ScrollViewReader { proxy in
+        return ScrollViewReader { proxy in
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 5) {
+                    // 左侧固定星期参考列（周一=0, 周三=2, 周五=4）
+                    VStack(spacing: 3) {
+                        ForEach(0..<7, id: \.self) { rowIdx in
+                            let label: String = {
+                                switch rowIdx {
+                                case 0: return "一"
+                                case 2: return "三"
+                                case 4: return "五"
+                                default: return ""
+                                }
+                            }()
+                            Text(label)
+                                .font(.system(size: 8.5))
+                                .foregroundStyle(.secondary.opacity(0.85))
+                                .frame(width: 12, height: 11, alignment: .center)
+                        }
+                    }
+                    .padding(.top, 2)
+
+                    GeometryReader { geo in
                         ScrollView(.horizontal, showsIndicators: false) {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(alignment: .top, spacing: 3) {
@@ -221,8 +226,16 @@ struct TokenOverviewView: View {
                             .frame(minWidth: geo.size.width, alignment: .trailing)
                             .padding(.vertical, 2)
                         }
+                        .mask(
+                            HStack(spacing: 0) {
+                                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                                    .frame(width: 14)
+                                Color.black
+                            }
+                        )
                         .onAppear {
                             if let last = tokenStore.heatmapWeeks.last?.index {
+                                heatmapAnchorIndex = last
                                 DispatchQueue.main.async {
                                     proxy.scrollTo(last, anchor: .trailing)
                                 }
@@ -230,33 +243,77 @@ struct TokenOverviewView: View {
                         }
                         .onChange(of: tokenStore.heatmapWeeks.last?.id) { _, newLast in
                             if let last = newLast {
+                                heatmapAnchorIndex = last
                                 DispatchQueue.main.async {
                                     proxy.scrollTo(last, anchor: .trailing)
                                 }
                             }
                         }
                     }
+                    .frame(height: 118)
                 }
-                .frame(height: 118)
-            }
 
-            HStack(spacing: 4) {
-                Spacer()
-                Text("少")
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(.secondary)
-                ForEach(0..<5, id: \.self) { lvl in
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .fill(heatmapColor(level: lvl))
-                        .frame(width: 8, height: 8)
+                HStack(spacing: 6) {
+                    if !tokenStore.heatmapWeeks.isEmpty {
+                        HStack(spacing: 4) {
+                            Button {
+                                let next = max(0, heatmapAnchorIndex - 13)
+                                heatmapAnchorIndex = next
+                                withAnimation(.easeInOut(duration: 0.22)) {
+                                    proxy.scrollTo(next, anchor: next == 0 ? .leading : .trailing)
+                                }
+                            } label: {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .frame(width: 18, height: 18)
+                                    .background(Color.primary.opacity(canStepPrev ? 0.06 : 0.03))
+                                    .foregroundStyle(canStepPrev ? Color.secondary : Color.secondary.opacity(0.35))
+                                    .clipShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!canStepPrev)
+                            .help("向前浏览更早月份")
+
+                            Button {
+                                let next = min(lastWeekIdx, heatmapAnchorIndex + 13)
+                                heatmapAnchorIndex = next
+                                withAnimation(.easeInOut(duration: 0.22)) {
+                                    proxy.scrollTo(next, anchor: .trailing)
+                                }
+                            } label: {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .frame(width: 18, height: 18)
+                                    .background(Color.primary.opacity(canStepNext ? 0.06 : 0.03))
+                                    .foregroundStyle(canStepNext ? Color.secondary : Color.secondary.opacity(0.35))
+                                    .clipShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!canStepNext)
+                            .help("向后浏览近期月份")
+                        }
+                    }
+
+                    Spacer()
+
+                    HStack(spacing: 4) {
+                        Text("少")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(.secondary)
+                        ForEach(0..<5, id: \.self) { lvl in
+                            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                .fill(heatmapColor(level: lvl))
+                                .frame(width: 8, height: 8)
+                        }
+                        Text("多")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                Text("多")
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(.secondary)
-            }
 
-            if let day = selectedHeatmapCell {
-                CompactDayDetailStrip(label: day.day, totals: day.totals)
+                if let day = selectedHeatmapCell {
+                    CompactDayDetailStrip(label: day.day, totals: day.totals)
+                }
             }
         }
     }
@@ -267,39 +324,67 @@ struct TokenOverviewView: View {
         let hasSelection = selectedWeekStart != nil
 
         return VStack(alignment: .leading, spacing: 8) {
-            GeometryReader { geo in
-                let usableHeight = max(20, geo.size.height - 20)
-                HStack(alignment: .bottom, spacing: 5) {
-                    ForEach(bars) { bar in
-                        let ratio = Double(bar.totals.totalTokens) / Double(maxVal)
-                        let h = bar.totals.totalTokens > 0 ? max(5, usableHeight * CGFloat(ratio)) : 2
-                        let selected = selectedWeekStart == bar.weekStart
-                        VStack(spacing: 4) {
-                            Spacer(minLength: 0)
-                            RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                                .fill(
-                                    bar.totals.totalTokens > 0
-                                        ? (selected ? Color(red: 0.49, green: 0.75, blue: 1.0) : Color(red: 0.31, green: 0.58, blue: 0.90))
-                                        : Color.primary.opacity(0.08)
-                                )
-                                .opacity(hasSelection && !selected && bar.totals.totalTokens > 0 ? 0.52 : 1.0)
-                                .frame(height: h)
-                            Text(bar.label)
-                                .font(.system(size: 8.5, design: .rounded))
-                                .foregroundStyle(selected ? .primary : .secondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
+            HStack(alignment: .top, spacing: 6) {
+                VStack(alignment: .trailing) {
+                    Text(TokenFormat.chineseCompact(maxVal))
+                    Spacer()
+                    Text(TokenFormat.chineseCompact(maxVal / 2))
+                    Spacer()
+                    Text("0")
+                }
+                .font(.system(size: 9, design: .rounded))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .foregroundStyle(.secondary)
+                .frame(width: 42, height: 102, alignment: .trailing)
+
+                GeometryReader { geo in
+                    let usableHeight = max(20, geo.size.height - 20)
+                    ZStack(alignment: .topLeading) {
+                        VStack {
+                            Divider().opacity(0.12)
+                            Spacer()
+                            Divider().opacity(0.12)
+                            Spacer()
+                            Divider().opacity(0.18)
                         }
-                        .frame(maxWidth: .infinity)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            selectedWeekStart = selected ? nil : bar.weekStart
+                        .frame(height: usableHeight)
+                        .padding(.top, 2)
+
+                        HStack(alignment: .bottom, spacing: 5) {
+                            ForEach(bars) { bar in
+                                let ratio = Double(bar.totals.totalTokens) / Double(maxVal)
+                                let h = bar.totals.totalTokens > 0 ? max(5, usableHeight * CGFloat(ratio)) : 2
+                                let selected = selectedWeekStart == bar.weekStart
+                                VStack(spacing: 4) {
+                                    Spacer(minLength: 0)
+                                    RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                                        .fill(
+                                            bar.totals.totalTokens > 0
+                                                ? (selected ? Color(red: 0.49, green: 0.75, blue: 1.0) : Color(red: 0.31, green: 0.58, blue: 0.90))
+                                                : Color.primary.opacity(0.08)
+                                        )
+                                        .opacity(hasSelection && !selected && bar.totals.totalTokens > 0 ? 0.52 : 1.0)
+                                        .frame(height: h)
+                                    Text(bar.label)
+                                        .font(.system(size: 8.5, design: .rounded))
+                                        .foregroundStyle(selected ? .primary : .secondary)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.7)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    selectedWeekStart = selected ? nil : bar.weekStart
+                                }
+                                .help("\(bar.weekStart) 当周：\(TokenFormat.chineseCompact(bar.totals.totalTokens))")
+                            }
                         }
-                        .help("\(bar.weekStart) 当周：\(TokenFormat.chineseCompact(bar.totals.totalTokens))")
                     }
                 }
+                .frame(height: 122)
             }
-            .frame(height: 118)
 
             if let bar = selectedWeekBar {
                 CompactDayDetailStrip(label: "\(bar.label) 当周", totals: bar.totals)
@@ -483,38 +568,51 @@ struct TokenOverviewView: View {
                 .buttonStyle(.plain)
             }
 
-            VStack(spacing: 7) {
+            VStack(spacing: 4) {
                 ForEach(Array(models.enumerated()), id: \.element.id) { idx, row in
                     let color = ProjectStyle.chartColor(index: idx)
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(color)
-                                .frame(width: 6.5, height: 6.5)
-                            Text(row.model)
-                                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Spacer(minLength: 4)
-                            Text(TokenFormat.chineseCompact(row.totals.totalTokens))
-                                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                                .monospacedDigit()
-                            Text(TokenFormat.sharePercent(row.share))
-                                .font(.system(size: 10, design: .rounded))
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                                .frame(width: 40, alignment: .trailing)
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.14)) {
+                            tokenStore.analysisDimension = .model
+                            tokenStore.subTab = .analysis
                         }
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Color.primary.opacity(0.08))
-                                Capsule()
-                                    .fill(color.opacity(0.92))
-                                    .frame(width: max(3, geo.size.width * CGFloat(row.share)))
+                    } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(color)
+                                    .frame(width: 6.5, height: 6.5)
+                                Text(row.model)
+                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer(minLength: 4)
+                                Text(TokenFormat.chineseCompact(row.totals.totalTokens))
+                                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                    .monospacedDigit()
+                                Text(TokenFormat.sharePercent(row.share))
+                                    .font(.system(size: 10, design: .rounded))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 40, alignment: .trailing)
                             }
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(Color.primary.opacity(0.08))
+                                    Capsule()
+                                        .fill(color.opacity(0.92))
+                                        .frame(width: max(3, geo.size.width * CGFloat(row.share)))
+                                }
+                            }
+                            .frame(height: 4)
                         }
-                        .frame(height: 4)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 3)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .hoverRowHighlight()
+                    .help("点击查看「\(row.model)」详细分析")
                 }
             }
         }

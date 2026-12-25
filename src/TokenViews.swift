@@ -74,9 +74,17 @@ struct TokenDashboardView: View {
 
             Spacer(minLength: 4)
 
-            if tokenStore.subTab != .stats {
-                Text("使用统计")
-                    .font(.system(size: 11, weight: .medium))
+            if tokenStore.subTab == .stats, !tokenStore.snapshot.dailyRows.isEmpty {
+                Text("\(tokenStore.snapshot.dailyRows.count) 天有记录")
+                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            } else if tokenStore.subTab != .stats, tokenStore.overview.totalCalls > 0 {
+                Text("\(TokenFormat.exactInt(tokenStore.overview.totalCalls)) 次调用")
+                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)

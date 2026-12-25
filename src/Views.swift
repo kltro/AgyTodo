@@ -484,6 +484,7 @@ struct AgyDockRootView: View {
                         if section == .todo {
                             Text("\(store.openCount)")
                                 .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                                 .padding(.horizontal, 4.5)
@@ -557,6 +558,7 @@ struct AgyDockRootView: View {
                         .font(.system(size: 10, weight: .semibold))
                     Text("\(store.projects.count)")
                         .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                        .monospacedDigit()
                 }
                 .padding(.horizontal, 7)
                 .padding(.vertical, 4.5)
@@ -605,6 +607,7 @@ struct AgyDockRootView: View {
                     .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
                 Text("\(count)")
                     .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .monospacedDigit()
                     .foregroundStyle(isSelected ? Color.primary : Color.secondary)
             }
             .padding(.horizontal, 9)
@@ -667,6 +670,7 @@ struct AgyDockRootView: View {
                                 .foregroundStyle(.secondary)
                             Text("(\(projItems.count))")
                                 .font(.system(size: 11))
+                                .monospacedDigit()
                                 .foregroundStyle(.tertiary)
                             Spacer()
                         }
@@ -739,6 +743,7 @@ struct AgyDockRootView: View {
                             if !item.checklist.isEmpty {
                                 Label("\(item.doneCheckCount)/\(item.checklist.count)", systemImage: "checklist")
                                     .font(.system(size: 10.5))
+                                    .monospacedDigit()
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -946,16 +951,26 @@ struct AgyDockRootView: View {
                 .padding(.top, 2)
             }
         }
-        .padding(10)
+        .padding(11)
         .background(
             store.isVisuallyActive
                 ? Color(nsColor: .controlBackgroundColor).opacity(item.completed ? 0.45 : 0.88)
                 : Color.primary.opacity(item.completed ? 0.03 : 0.06)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(store.isVisuallyActive ? 0.12 : 0.08), lineWidth: 0.5)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(store.isVisuallyActive ? 0.16 : 0.12),
+                            Color.primary.opacity(store.isVisuallyActive ? 0.08 : 0.05),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 0.6
+                )
         )
         .animation(.easeInOut(duration: 0.18), value: store.isVisuallyActive)
     }
@@ -1166,6 +1181,7 @@ struct ProjectPickerPopover: View {
                 Spacer()
                 Text("\(count)")
                     .font(.system(size: 11, design: .rounded))
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
                 if selected {
                     Image(systemName: "checkmark")

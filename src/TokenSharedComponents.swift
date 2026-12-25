@@ -107,47 +107,62 @@ struct ExactDetailStrip: View {
     let includeCalls: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2.5) {
+        VStack(alignment: .leading, spacing: 3.5) {
             if includeCalls {
-                HStack {
-                    Text("调用次数")
-                    Spacer()
-                    Text(TokenFormat.exactInt(totals.calls))
-                        .monospacedDigit()
-                }
+                detailRow(
+                    dotColor: Color(red: 0.95, green: 0.60, blue: 0.29),
+                    title: "调用次数",
+                    value: TokenFormat.exactInt(totals.calls)
+                )
             }
-            HStack {
-                Text("新输入")
-                Spacer()
-                Text(TokenFormat.exact(totals.inputTokens))
-                    .monospacedDigit()
-            }
-            HStack {
-                Text("缓存读取（\(TokenFormat.percent(totals.cacheHitRate))）")
-                Spacer()
-                Text(TokenFormat.exact(totals.cacheReadTokens))
-                    .monospacedDigit()
-            }
-            HStack {
-                Text("输出")
-                Spacer()
-                Text(TokenFormat.exact(totals.outputTokens))
-                    .monospacedDigit()
-            }
-            HStack {
-                Text("总计")
-                    .fontWeight(.semibold)
-                Spacer()
-                Text(TokenFormat.exact(totals.totalTokens))
-                    .fontWeight(.semibold)
-                    .monospacedDigit()
-            }
+            detailRow(
+                dotColor: Color(red: 0.24, green: 0.76, blue: 0.52),
+                title: "新输入",
+                value: TokenFormat.exact(totals.inputTokens)
+            )
+            detailRow(
+                dotColor: Color(red: 0.15, green: 0.71, blue: 0.81),
+                title: "缓存读取（\(TokenFormat.percent(totals.cacheHitRate))）",
+                value: TokenFormat.exact(totals.cacheReadTokens)
+            )
+            detailRow(
+                dotColor: Color(red: 0.95, green: 0.60, blue: 0.29),
+                title: "输出",
+                value: TokenFormat.exact(totals.outputTokens)
+            )
+            Divider().opacity(0.14).padding(.vertical, 1)
+            detailRow(
+                dotColor: Color(red: 0.31, green: 0.65, blue: 0.99),
+                title: "总计",
+                value: TokenFormat.exact(totals.totalTokens),
+                bold: true
+            )
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(Color.primary.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+        )
+    }
+
+    private func detailRow(dotColor: Color, title: String, value: String, bold: Bool = false) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(dotColor)
+                .frame(width: 5, height: 5)
+            Text(title)
+                .fontWeight(bold ? .semibold : .regular)
+                .foregroundStyle(bold ? .primary : .secondary)
+            Spacer()
+            Text(value)
+                .fontWeight(bold ? .semibold : .regular)
+                .foregroundStyle(bold ? .primary : .secondary)
+                .monospacedDigit()
         }
         .font(.system(size: 10.5, design: .monospaced))
-        .foregroundStyle(.secondary)
-        .padding(7)
-        .background(Color.primary.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 }
 
@@ -417,9 +432,9 @@ struct MultiSeriesLineChartView: View {
                                 Circle()
                                     .fill(ProjectStyle.chartColor(index: s.colorIndex))
                                     .frame(width: 6, height: 6)
-                                Text(s.label)
+                                Text(TokenFormat.compactModelName(s.label))
                                     .lineLimit(1)
-                                    .truncationMode(.middle)
+                                    .truncationMode(.tail)
                                 Spacer()
                                 Text(TokenFormat.exactInt(val))
                                     .monospacedDigit()
@@ -443,11 +458,11 @@ struct MultiSeriesLineChartView: View {
                             Circle()
                                 .fill(ProjectStyle.chartColor(index: s.colorIndex))
                                 .frame(width: 6.5, height: 6.5)
-                            Text(s.label)
+                            Text(TokenFormat.compactModelName(s.label))
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(.primary.opacity(0.86))
                                 .lineLimit(1)
-                                .truncationMode(.middle)
+                                .truncationMode(.tail)
                             Text("(\(TokenFormat.exactInt(s.total)))")
                                 .font(.system(size: 9.5, design: .rounded))
                                 .monospacedDigit()

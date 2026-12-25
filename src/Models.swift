@@ -567,4 +567,11 @@ enum TokenFormat {
         }
         return String(format: "%.1f%%", ratio * 100.0)
     }
+
+    static func compactModelName(_ raw: String) -> String {
+        if raw.hasPrefix("gemini-") {
+            return String(raw.dropFirst("gemini-".count))
+        }
+        return raw
+    }
 }

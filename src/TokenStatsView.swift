@@ -112,7 +112,19 @@ struct TokenStatsView: View {
                 .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .dockCard(isActive: todoStore.isVisuallyActive, cornerRadius: 10, padding: 10)
+        .dockCard(isActive: todoStore.isVisuallyActive)
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(
+                    RadialGradient(
+                        colors: [accent.opacity(0.09), Color.clear],
+                        center: .topLeading,
+                        startRadius: 2,
+                        endRadius: 96
+                    )
+                )
+                .allowsHitTesting(false)
+        )
         .help(tooltip)
     }
 
@@ -204,7 +216,7 @@ struct TokenStatsView: View {
                 }
             }
         }
-        .dockCard(isActive: todoStore.isVisuallyActive, cornerRadius: 10, padding: 10)
+        .dockCard(isActive: todoStore.isVisuallyActive)
     }
 
     private var statsModelBreakdownCard: some View {
@@ -287,7 +299,7 @@ struct TokenStatsView: View {
                 }
             }
         }
-        .dockCard(isActive: todoStore.isVisuallyActive, cornerRadius: 10, padding: 10)
+        .dockCard(isActive: todoStore.isVisuallyActive)
     }
 
     private var statsTopConversationsCard: some View {
@@ -362,6 +374,6 @@ struct TokenStatsView: View {
                 }
             }
         }
-        .dockCard(isActive: todoStore.isVisuallyActive, cornerRadius: 10, padding: 10)
+        .dockCard(isActive: todoStore.isVisuallyActive)
     }
 }
