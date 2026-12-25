@@ -36,7 +36,15 @@ final class TokenStore: ObservableObject {
     private static let cacheVersion = 2
     private static let maxActiveGapSeconds: TimeInterval = 1800 // 相邻事件间隔 > 30 分钟不计入活跃时长
 
-    @Published var subTab: TokenSubTab = .overview
+    @Published var subTab: TokenSubTab = .stats
+    @Published var selectedRange: TokenRange = .last7Days {
+        didSet {
+            if selectedRange != oldValue {
+                rebuildRangeSnapshot()
+            }
+        }
+    }
+    @Published var metricMode: TokenMetricMode = .total
     @Published var activityMode: TokenActivityViewMode = .daily
     @Published var analysisWindow: TokenAnalysisWindow = .days7 {
         didSet {
@@ -59,6 +67,7 @@ final class TokenStore: ObservableObject {
     @Published var lastError: String? = nil
     @Published var lastUpdatedAt: Date? = nil
 
+    @Published var snapshot: TokenSnapshot = .empty(range: .last7Days)
     @Published var overview: TokenOverviewStats = TokenOverviewStats()
     @Published var heatmapWeeks: [HeatmapWeekColumn] = []
     @Published var weeklyBars: [WeeklyTokenBar] = []
@@ -167,6 +176,33 @@ final class TokenStore: ObservableObject {
     }
 
     func buildSummaryText() -> String {
+        if subTab == .stats {
+            let s = snapshot
+            var lines: [String] = []
+            lines.append("Antigravity Token 统计（\(s.range.label)）")
+            lines.append("- 总 Token：\(TokenFormat.exact(s.totals.totalTokens))（\(TokenFormat.compact(s.totals.totalTokens))）")
+            lines.append("- 净消耗（新输入+输出）：\(TokenFormat.exact(s.totals.netTokens))（入 \(TokenFormat.exact(s.totals.inputTokens)) · 出 \(TokenFormat.exact(s.totals.outputTokens))）")
+            lines.append("- 缓存读取：\(TokenFormat.exact(s.totals.cacheReadTokens))（命中率 \(TokenFormat.percent(s.totals.cacheHitRate))）")
+            lines.append("- 调用次数：\(TokenFormat.exactInt(s.totals.calls)) · 覆盖会话：\(s.activeConversationCount)（本地共 \(s.totalConversationCount)）")
+
+            if !s.dailyRows.isEmpty {
+                lines.append("")
+                lines.append("每日明细：")
+                for row in s.dailyRows.prefix(7) {
+                    lines.append("- \(row.day)：总 \(TokenFormat.exact(row.totals.totalTokens)) | 入 \(TokenFormat.exact(row.totals.inputTokens)) | 缓存 \(TokenFormat.exact(row.totals.cacheReadTokens)) | 出 \(TokenFormat.exact(row.totals.outputTokens)) | \(TokenFormat.exactInt(row.totals.calls)) 次")
+                }
+            }
+
+            if !s.modelRows.isEmpty {
+                lines.append("")
+                lines.append("模型分布（Top 6）：")
+                for row in s.modelRows.prefix(6) {
+                    lines.append("- \(row.model)：\(TokenFormat.exact(row.totals.totalTokens))（\(TokenFormat.percent(row.share))）")
+                }
+            }
+            return lines.joined(separator: "\n")
+        }
+
         let o = overview
         var lines: [String] = []
         lines.append("Antigravity 使用统计（本地 \(o.totalConversations) 个会话）")
@@ -188,6 +224,7 @@ final class TokenStore: ObservableObject {
     }
 
     private func rebuildAll() {
+        rebuildRangeSnapshot()
         let built = Self.buildOverviewBundle(
             files: cachedFiles,
             titles: conversationTitles,
@@ -198,6 +235,16 @@ final class TokenStore: ObservableObject {
         weeklyBars = built.weeklyBars
         cumulativePoints = built.cumulativePoints
         rebuildAnalysis()
+    }
+
+    private func rebuildRangeSnapshot() {
+        snapshot = Self.aggregateRange(
+            files: cachedFiles,
+            titles: conversationTitles,
+            parents: conversationParents,
+            range: selectedRange,
+            updatedAt: lastUpdatedAt
+        )
     }
 
     private func rebuildAnalysis() {
@@ -871,6 +918,105 @@ final class TokenStore: ObservableObject {
             columns: columns,
             legend: legend,
             conversations: conversations
+        )
+    }
+
+    private static func aggregateRange(
+        files: [String: CachedTranscriptEntry],
+        titles: [String: String],
+        parents: [String: String],
+        range: TokenRange,
+        updatedAt: Date?
+    ) -> TokenSnapshot {
+        let minDayKey: String?
+        if let days = range.dayCount {
+            let todayStart = gregorianCalendar.startOfDay(for: Date())
+            if let startDate = gregorianCalendar.date(byAdding: .day, value: -(days - 1), to: todayStart) {
+                minDayKey = dayFormatter.string(from: startDate)
+            } else {
+                minDayKey = nil
+            }
+        } else {
+            minDayKey = nil
+        }
+
+        var overall = TokenTotals()
+        var byDay: [String: TokenTotals] = [:]
+        var byModel: [String: TokenTotals] = [:]
+        var byRootConv: [String: TokenTotals] = [:]
+        var activeConvs = Set<String>()
+
+        for (convId, entry) in files {
+            var convTouched = false
+            let rootId = resolveRootConversationID(for: convId, parents: parents)
+            for (day, bucket) in entry.byDay {
+                if let cutoff = minDayKey {
+                    if day == "unknown" || day < cutoff {
+                        continue
+                    }
+                }
+                convTouched = true
+                overall.add(bucket.totals)
+
+                var dayTot = byDay[day] ?? TokenTotals()
+                dayTot.add(bucket.totals)
+                byDay[day] = dayTot
+
+                for (model, mTot) in bucket.byModel {
+                    var agg = byModel[model] ?? TokenTotals()
+                    agg.add(mTot)
+                    byModel[model] = agg
+                }
+
+                var cTot = byRootConv[rootId] ?? TokenTotals()
+                cTot.add(bucket.totals)
+                byRootConv[rootId] = cTot
+            }
+            if convTouched {
+                activeConvs.insert(convId)
+            }
+        }
+
+        let sortedDays = byDay.keys
+            .filter { $0 != "unknown" }
+            .sorted(by: >)
+        let dailyRows: [DailyTokenRow] = sortedDays.map { day in
+            let short = day.count >= 10 ? String(day.suffix(5)) : day
+            return DailyTokenRow(day: day, shortLabel: short, totals: byDay[day] ?? TokenTotals())
+        }
+
+        let denom = max(Int64(1), overall.totalTokens)
+        let modelRows: [ModelTokenRow] = byModel
+            .map { model, totals in
+                ModelTokenRow(model: model, totals: totals, share: Double(totals.totalTokens) / Double(denom))
+            }
+            .sorted { a, b in
+                if a.totals.totalTokens != b.totals.totalTokens {
+                    return a.totals.totalTokens > b.totals.totalTokens
+                }
+                return a.model < b.model
+            }
+
+        let topConversations: [ConversationTokenRow] = byRootConv
+            .map { rootId, totals in
+                let title = titles[rootId] ?? String(rootId.prefix(8))
+                return ConversationTokenRow(conversationId: rootId, title: title, totals: totals)
+            }
+            .sorted { a, b in
+                a.totals.totalTokens > b.totals.totalTokens
+            }
+            .prefix(5)
+            .map { $0 }
+
+        return TokenSnapshot(
+            range: range,
+            totals: overall,
+            activeConversationCount: activeConvs.count,
+            totalConversationCount: files.count,
+            dailyRows: dailyRows,
+            modelRows: modelRows,
+            topConversations: topConversations,
+            updatedAt: updatedAt
         )
     }
 }

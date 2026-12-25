@@ -161,6 +161,7 @@ enum DockSection: String, CaseIterable, Identifiable {
 }
 
 enum TokenSubTab: String, CaseIterable, Identifiable {
+    case stats
     case overview
     case analysis
 
@@ -168,8 +169,50 @@ enum TokenSubTab: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
+        case .stats: return "统计"
         case .overview: return "概览"
         case .analysis: return "分析"
+        }
+    }
+}
+
+enum TokenRange: String, CaseIterable, Identifiable {
+    case today
+    case last7Days
+    case last30Days
+    case all
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .today: return "今日"
+        case .last7Days: return "近 7 天"
+        case .last30Days: return "近 30 天"
+        case .all: return "全部"
+        }
+    }
+
+    var dayCount: Int? {
+        switch self {
+        case .today: return 1
+        case .last7Days: return 7
+        case .last30Days: return 30
+        case .all: return nil
+        }
+    }
+}
+
+enum TokenMetricMode: String, CaseIterable, Identifiable {
+    case total
+    case net
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .total: return "总计"
+        case .net: return "去缓存"
         }
     }
 }
@@ -255,12 +298,52 @@ struct TokenTotals: Codable, Equatable {
     }
 }
 
+struct DailyTokenRow: Identifiable, Equatable {
+    var day: String
+    var shortLabel: String
+    var totals: TokenTotals
+
+    var id: String { day }
+}
+
 struct ModelTokenRow: Identifiable, Equatable {
     var model: String
     var totals: TokenTotals
     var share: Double
 
     var id: String { model }
+}
+
+struct ConversationTokenRow: Identifiable, Equatable {
+    var conversationId: String
+    var title: String
+    var totals: TokenTotals
+
+    var id: String { conversationId }
+}
+
+struct TokenSnapshot: Equatable {
+    var range: TokenRange
+    var totals: TokenTotals
+    var activeConversationCount: Int
+    var totalConversationCount: Int
+    var dailyRows: [DailyTokenRow]
+    var modelRows: [ModelTokenRow]
+    var topConversations: [ConversationTokenRow]
+    var updatedAt: Date?
+
+    static func empty(range: TokenRange = .last7Days) -> TokenSnapshot {
+        TokenSnapshot(
+            range: range,
+            totals: TokenTotals(),
+            activeConversationCount: 0,
+            totalConversationCount: 0,
+            dailyRows: [],
+            modelRows: [],
+            topConversations: [],
+            updatedAt: nil
+        )
+    }
 }
 
 struct TokenOverviewStats: Equatable {
