@@ -263,6 +263,20 @@ enum TokenAnalysisDimension: String, CaseIterable, Identifiable {
     }
 }
 
+enum MessageChartDimension: String, CaseIterable, Identifiable {
+    case model
+    case source
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .model: return "按模型"
+        case .source: return "按来源"
+        }
+    }
+}
+
 struct TokenTotals: Codable, Equatable {
     var calls: Int = 0
     var inputTokens: Int64 = 0
@@ -449,6 +463,41 @@ struct TokenAnalysisSnapshot: Equatable {
     var columns: [StackedDayColumn] = []
     var legend: [AnalysisLegendItem] = []
     var conversations: [ConversationUsageRow] = []
+}
+
+struct WeeklyBreakdownItem: Identifiable, Equatable {
+    var id: String
+    var label: String
+    var share: Double
+    var tokens: Int64
+    var extraText: String?
+}
+
+struct WeeklyUsageGroup: Identifiable, Equatable {
+    var id: String // 周起始日 yyyy-MM-dd
+    var rangeLabel: String // e.g. 12/21 – 12/27
+    var subtitle: String
+    var totalTokens: Int64
+    var totalCalls: Int
+    var userMessages: Int
+    var toolCallCount: Int
+    var items: [WeeklyBreakdownItem]
+}
+
+struct LineChartSeries: Identifiable, Equatable {
+    var id: String
+    var label: String
+    var colorIndex: Int
+    var values: [Int]
+    var total: Int
+}
+
+struct MultiLineChartSnapshot: Equatable {
+    var totalCount: Int = 0
+    var subtitleCountText: String = ""
+    var dayKeys: [String] = []
+    var dayLabels: [String] = []
+    var series: [LineChartSeries] = []
 }
 
 enum TokenFormat {

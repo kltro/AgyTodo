@@ -4,6 +4,8 @@ import SwiftUI
 struct DayTokenBucket: Codable, Equatable {
     var totals: TokenTotals = TokenTotals()
     var byModel: [String: TokenTotals] = [:]
+    var userMessages: Int = 0
+    var toolCalls: [String: Int] = [:]
 }
 
 struct CachedTranscriptEntry: Codable, Equatable {
@@ -33,7 +35,7 @@ final class TokenStore: ObservableObject {
         .appendingPathComponent(".gemini/todo", isDirectory: true)
     static let cacheFileURL = cacheDirURL.appendingPathComponent("token_cache.json")
 
-    private static let cacheVersion = 2
+    private static let cacheVersion = 3
     private static let maxActiveGapSeconds: TimeInterval = 1800 // 相邻事件间隔 > 30 分钟不计入活跃时长
 
     @Published var subTab: TokenSubTab = .stats
@@ -62,6 +64,27 @@ final class TokenStore: ObservableObject {
         }
     }
     @Published var windowOffset: Int = 0
+    @Published var toolWindow: TokenAnalysisWindow = .days7 {
+        didSet {
+            if toolWindow != oldValue {
+                rebuildToolChart()
+            }
+        }
+    }
+    @Published var messageWindow: TokenAnalysisWindow = .days7 {
+        didSet {
+            if messageWindow != oldValue {
+                rebuildMessageChart()
+            }
+        }
+    }
+    @Published var messageDimension: MessageChartDimension = .model {
+        didSet {
+            if messageDimension != oldValue {
+                rebuildMessageChart()
+            }
+        }
+    }
 
     @Published var isScanning: Bool = false
     @Published var lastError: String? = nil
@@ -73,6 +96,9 @@ final class TokenStore: ObservableObject {
     @Published var weeklyBars: [WeeklyTokenBar] = []
     @Published var cumulativePoints: [CumulativePoint] = []
     @Published var analysis: TokenAnalysisSnapshot = TokenAnalysisSnapshot()
+    @Published var weeklyGroups: [WeeklyUsageGroup] = []
+    @Published var toolActivityChart: MultiLineChartSnapshot = MultiLineChartSnapshot()
+    @Published var messageActivityChart: MultiLineChartSnapshot = MultiLineChartSnapshot()
 
     private var cachedFiles: [String: CachedTranscriptEntry] = [:]
     private var conversationTitles: [String: String] = [:]
@@ -234,7 +260,10 @@ final class TokenStore: ObservableObject {
         heatmapWeeks = built.heatmapWeeks
         weeklyBars = built.weeklyBars
         cumulativePoints = built.cumulativePoints
+        weeklyGroups = Self.buildWeeklyGroups(files: cachedFiles, parents: conversationParents)
         rebuildAnalysis()
+        rebuildToolChart()
+        rebuildMessageChart()
     }
 
     private func rebuildRangeSnapshot() {
@@ -258,6 +287,19 @@ final class TokenStore: ObservableObject {
         )
     }
 
+    private func rebuildToolChart() {
+        toolActivityChart = Self.buildToolActivityChart(files: cachedFiles, window: toolWindow)
+    }
+
+    private func rebuildMessageChart() {
+        messageActivityChart = Self.buildMessageActivityChart(
+            files: cachedFiles,
+            parents: conversationParents,
+            window: messageWindow,
+            dimension: messageDimension
+        )
+    }
+
     static func runVerificationDump() {
         let t0 = CFAbsoluteTimeGetCurrent()
         let result = performScan(forceFullRescan: false)
@@ -271,6 +313,9 @@ final class TokenStore: ObservableObject {
             offset: 0,
             dimension: .source
         )
+        let weeks = buildWeeklyGroups(files: result.files, parents: result.parents)
+        let tool7 = buildToolActivityChart(files: result.files, window: .days7)
+        let msg7 = buildMessageActivityChart(files: result.files, parents: result.parents, window: .days7, dimension: .model)
         let o = built.overview
         print(String(format: "SCAN_MS=%.1f FILES=%d RESCANNED=%d", elapsedMs, result.files.count, result.rescannedCount))
         print("OVERVIEW total=\(o.totalTokens) (\(TokenFormat.chineseCompact(o.totalTokens))) calls=\(o.totalCalls) peak=\(o.peakDay):\(o.peakDayTokens) (\(TokenFormat.chineseCompact(o.peakDayTokens)))")
@@ -281,10 +326,12 @@ final class TokenStore: ObservableObject {
         for item in snap7.legend {
             print("  SOURCE \(item.category) \(TokenFormat.sharePercent(item.share)) tokens=\(item.tokens)")
         }
-        print("  TOP_CONVS:")
-        for c in snap7.conversations.prefix(5) {
-            print("    \(c.conversationId) \(TokenFormat.sharePercent(c.share)) total=\(c.totals.totalTokens) dur=\(TokenFormat.duration(c.activeSeconds)) title=\(c.title)")
+        print("WEEKLY_GROUPS count=\(weeks.count)")
+        if let latestWeek = weeks.first {
+            print("  LATEST_WEEK \(latestWeek.rangeLabel) tokens=\(latestWeek.totalTokens) calls=\(latestWeek.totalCalls) tools=\(latestWeek.toolCallCount) msgs=\(latestWeek.userMessages)")
         }
+        print("TOOL_7D total=\(tool7.totalCount) series=\(tool7.series.map { "\($0.label):\($0.total)" }.joined(separator: ", "))")
+        print("MSG_7D total=\(msg7.totalCount) (\(msg7.subtitleCountText)) series=\(msg7.series.map { "\($0.label):\($0.total)" }.joined(separator: ", "))")
     }
 
     private struct ScanResult {
@@ -401,14 +448,41 @@ final class TokenStore: ObservableObject {
             guard let ptr = linePtr else { continue }
             let isPlanner = strstr(ptr, "\"PLANNER_RESPONSE\"") != nil
             let isCheckpoint = !isPlanner && strstr(ptr, "\"CHECKPOINT\"") != nil
-            if !isPlanner && !isCheckpoint {
+            let isUserInput = !isPlanner && !isCheckpoint && strstr(ptr, "\"USER_INPUT\"") != nil
+            if !isPlanner && !isCheckpoint && !isUserInput {
                 continue
             }
 
             let data = Data(bytesNoCopy: ptr, count: length, deallocator: .none)
             guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let type = obj["type"] as? String,
-                  type == "PLANNER_RESPONSE" || type == "CHECKPOINT" else {
+                  type == "PLANNER_RESPONSE" || type == "CHECKPOINT" || type == "USER_INPUT" else {
+                continue
+            }
+
+            let dayKey: String
+            if let ts = obj["created_at"] as? String, let parsed = parseISODate(ts) {
+                dayKey = dayFormatter.string(from: parsed)
+                if type != "USER_INPUT" {
+                    if let prev = lastEventDate {
+                        let gap = parsed.timeIntervalSince(prev)
+                        if gap > 0 && gap <= maxActiveGapSeconds {
+                            activeSeconds += gap
+                        }
+                    }
+                    if lastEventDate == nil || parsed > lastEventDate! {
+                        lastEventDate = parsed
+                    }
+                }
+            } else {
+                dayKey = "unknown"
+            }
+
+            var bucket = byDay[dayKey] ?? DayTokenBucket()
+
+            if type == "USER_INPUT" {
+                bucket.userMessages += 1
+                byDay[dayKey] = bucket
                 continue
             }
 
@@ -426,27 +500,20 @@ final class TokenStore: ObservableObject {
                 model = "(unknown)"
             }
 
-            let dayKey: String
-            if let ts = obj["created_at"] as? String, let parsed = parseISODate(ts) {
-                dayKey = dayFormatter.string(from: parsed)
-                if let prev = lastEventDate {
-                    let gap = parsed.timeIntervalSince(prev)
-                    if gap > 0 && gap <= maxActiveGapSeconds {
-                        activeSeconds += gap
-                    }
-                }
-                if lastEventDate == nil || parsed > lastEventDate! {
-                    lastEventDate = parsed
-                }
-            } else {
-                dayKey = "unknown"
-            }
-
-            var bucket = byDay[dayKey] ?? DayTokenBucket()
             bucket.totals.add(input: inp, cacheRead: cache, output: out)
             var modelTotals = bucket.byModel[model] ?? TokenTotals()
             modelTotals.add(input: inp, cacheRead: cache, output: out)
             bucket.byModel[model] = modelTotals
+
+            if type == "PLANNER_RESPONSE", let toolCalls = obj["tool_calls"] as? [[String: Any]] {
+                for call in toolCalls {
+                    if let name = (call["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !name.isEmpty {
+                        bucket.toolCalls[name, default: 0] += 1
+                    }
+                }
+            }
+
             byDay[dayKey] = bucket
         }
 
@@ -1017,6 +1084,315 @@ final class TokenStore: ObservableObject {
             modelRows: modelRows,
             topConversations: topConversations,
             updatedAt: updatedAt
+        )
+    }
+
+    private static func makeDayWindow(daysCount: Int, offset: Int = 0) -> (keys: [String], labels: [String]) {
+        let cal = gregorianCalendar
+        let today = cal.startOfDay(for: Date())
+        guard let endDate = cal.date(byAdding: .day, value: -(offset * daysCount), to: today),
+              let startDate = cal.date(byAdding: .day, value: -(daysCount - 1), to: endDate) else {
+            return ([], [])
+        }
+        var keys: [String] = []
+        var labels: [String] = []
+        for i in 0..<daysCount {
+            if let d = cal.date(byAdding: .day, value: i, to: startDate) {
+                keys.append(dayFormatter.string(from: d))
+                labels.append(cnShortDayFormatter.string(from: d))
+            }
+        }
+        return (keys, labels)
+    }
+
+    private static func buildWeeklyGroups(
+        files: [String: CachedTranscriptEntry],
+        parents: [String: String]
+    ) -> [WeeklyUsageGroup] {
+        let cal = gregorianCalendar
+        let today = cal.startOfDay(for: Date())
+        guard let currentWeekStart = cal.dateInterval(of: .weekOfYear, for: today)?.start else {
+            return []
+        }
+
+        var groups: [WeeklyUsageGroup] = []
+        for wIdx in 0..<6 {
+            guard let weekStart = cal.date(byAdding: .weekOfYear, value: -wIdx, to: currentWeekStart),
+                  let weekEnd = cal.date(byAdding: .day, value: 6, to: weekStart) else {
+                continue
+            }
+            var weekKeys = Set<String>()
+            for d in 0..<7 {
+                if let date = cal.date(byAdding: .day, value: d, to: weekStart) {
+                    weekKeys.insert(dayFormatter.string(from: date))
+                }
+            }
+
+            var totalTokens: Int64 = 0
+            var totalCalls = 0
+            var userMsgs = 0
+            var toolCount = 0
+            var maxDayInWeek = ""
+            var bySource: [String: Int64] = [:]
+            var byModel: [String: Int64] = [:]
+
+            for (convId, entry) in files {
+                let hasParent = !(parents[convId]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+                for (day, bucket) in entry.byDay where weekKeys.contains(day) {
+                    totalTokens += bucket.totals.totalTokens
+                    totalCalls += bucket.totals.calls
+                    userMsgs += bucket.userMessages
+                    for c in bucket.toolCalls.values {
+                        toolCount += c
+                    }
+                    if bucket.totals.totalTokens > 0 && day > maxDayInWeek {
+                        maxDayInWeek = day
+                    }
+                    for (model, mt) in bucket.byModel {
+                        let src: String
+                        if model == "(checkpoint)" {
+                            src = "上下文压缩"
+                        } else if hasParent {
+                            src = "子智能体"
+                        } else {
+                            src = "聊天"
+                        }
+                        bySource[src, default: 0] += mt.totalTokens
+                        byModel[model, default: 0] += mt.totalTokens
+                    }
+                }
+            }
+
+            let startStr = "\(cal.component(.month, from: weekStart))/\(cal.component(.day, from: weekStart))"
+            let endStr = "\(cal.component(.month, from: weekEnd))/\(cal.component(.day, from: weekEnd))"
+            let rangeLabel = "\(startStr) – \(endStr)"
+
+            let cutoffLabel: String
+            if let d = dayFormatter.date(from: maxDayInWeek) {
+                cutoffLabel = "截至 \(cnShortDayFormatter.string(from: d))"
+            } else {
+                cutoffLabel = "该周期"
+            }
+            let subtitle = "\(cutoffLabel) · \(TokenFormat.exactInt(totalCalls)) 次调用 · \(TokenFormat.exactInt(toolCount)) 次工具 · \(TokenFormat.exactInt(userMsgs)) 条提问"
+
+            let denom = max(Int64(1), totalTokens)
+            var items: [WeeklyBreakdownItem] = []
+            for src in ["聊天", "子智能体", "上下文压缩"] {
+                let val = bySource[src] ?? 0
+                if val > 0 {
+                    items.append(WeeklyBreakdownItem(
+                        id: "src-\(src)",
+                        label: src,
+                        share: Double(val) / Double(denom),
+                        tokens: val,
+                        extraText: nil
+                    ))
+                }
+            }
+            for (model, val) in byModel.sorted(by: { $0.value > $1.value }).prefix(4) where val > 0 {
+                items.append(WeeklyBreakdownItem(
+                    id: "model-\(model)",
+                    label: model,
+                    share: Double(val) / Double(denom),
+                    tokens: val,
+                    extraText: nil
+                ))
+            }
+
+            groups.append(WeeklyUsageGroup(
+                id: dayFormatter.string(from: weekStart),
+                rangeLabel: rangeLabel,
+                subtitle: subtitle,
+                totalTokens: totalTokens,
+                totalCalls: totalCalls,
+                userMessages: userMsgs,
+                toolCallCount: toolCount,
+                items: items
+            ))
+        }
+        return groups
+    }
+
+    private static func buildToolActivityChart(
+        files: [String: CachedTranscriptEntry],
+        window: TokenAnalysisWindow
+    ) -> MultiLineChartSnapshot {
+        let (keys, labels) = makeDayWindow(daysCount: window.rawValue)
+        let keySet = Set(keys)
+
+        var toolTotals: [String: Int] = [:]
+        var dailyByTool: [String: [String: Int]] = [:]
+        var grandTotal = 0
+
+        for entry in files.values {
+            for (day, bucket) in entry.byDay where keySet.contains(day) {
+                for (tool, cnt) in bucket.toolCalls where cnt > 0 {
+                    toolTotals[tool, default: 0] += cnt
+                    var map = dailyByTool[day] ?? [:]
+                    map[tool, default: 0] += cnt
+                    dailyByTool[day] = map
+                    grandTotal += cnt
+                }
+            }
+        }
+
+        let sortedTools = toolTotals.sorted {
+            if $0.value != $1.value { return $0.value > $1.value }
+            return $0.key < $1.key
+        }.map(\.key)
+
+        let topTools = Array(sortedTools.prefix(3))
+        let topSet = Set(topTools)
+        let hasOther = sortedTools.count > 3
+
+        var series: [LineChartSeries] = []
+        for (idx, tool) in topTools.enumerated() {
+            let vals = keys.map { dailyByTool[$0]?[tool] ?? 0 }
+            series.append(LineChartSeries(
+                id: tool,
+                label: tool,
+                colorIndex: idx,
+                values: vals,
+                total: vals.reduce(0, +)
+            ))
+        }
+        if hasOther {
+            let vals = keys.map { day in
+                (dailyByTool[day] ?? [:])
+                    .filter { !topSet.contains($0.key) }
+                    .values.reduce(0, +)
+            }
+            let sum = vals.reduce(0, +)
+            if sum > 0 {
+                series.append(LineChartSeries(
+                    id: "__other__",
+                    label: "其他",
+                    colorIndex: 3,
+                    values: vals,
+                    total: sum
+                ))
+            }
+        }
+
+        return MultiLineChartSnapshot(
+            totalCount: grandTotal,
+            subtitleCountText: "工具调用 \(TokenFormat.exactInt(grandTotal)) 次",
+            dayKeys: keys,
+            dayLabels: labels,
+            series: series
+        )
+    }
+
+    private static func buildMessageActivityChart(
+        files: [String: CachedTranscriptEntry],
+        parents: [String: String],
+        window: TokenAnalysisWindow,
+        dimension: MessageChartDimension
+    ) -> MultiLineChartSnapshot {
+        let (keys, labels) = makeDayWindow(daysCount: window.rawValue)
+        let keySet = Set(keys)
+
+        var dailyUserMsgs: [String: Int] = [:]
+        var dailyByCat: [String: [String: Int]] = [:]
+        var catTotals: [String: Int] = [:]
+        var totalUserMsgs = 0
+        var totalModelCalls = 0
+
+        for (convId, entry) in files {
+            let hasParent = !(parents[convId]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            for (day, bucket) in entry.byDay where keySet.contains(day) {
+                if bucket.userMessages > 0 {
+                    dailyUserMsgs[day, default: 0] += bucket.userMessages
+                    totalUserMsgs += bucket.userMessages
+                }
+                for (model, mt) in bucket.byModel where mt.calls > 0 {
+                    totalModelCalls += mt.calls
+                    let cat: String
+                    switch dimension {
+                    case .model:
+                        cat = model
+                    case .source:
+                        if model == "(checkpoint)" {
+                            cat = "上下文压缩"
+                        } else if hasParent {
+                            cat = "子智能体"
+                        } else {
+                            cat = "聊天回复"
+                        }
+                    }
+                    var map = dailyByCat[day] ?? [:]
+                    map[cat, default: 0] += mt.calls
+                    dailyByCat[day] = map
+                    catTotals[cat, default: 0] += mt.calls
+                }
+            }
+        }
+
+        var series: [LineChartSeries] = []
+        switch dimension {
+        case .model:
+            let sortedModels = catTotals.sorted {
+                if $0.value != $1.value { return $0.value > $1.value }
+                return $0.key < $1.key
+            }.map(\.key)
+            let topModels = Array(sortedModels.prefix(4))
+            let topSet = Set(topModels)
+            for (idx, m) in topModels.enumerated() {
+                let vals = keys.map { dailyByCat[$0]?[m] ?? 0 }
+                series.append(LineChartSeries(
+                    id: m,
+                    label: m,
+                    colorIndex: idx,
+                    values: vals,
+                    total: vals.reduce(0, +)
+                ))
+            }
+            if sortedModels.count > 4 {
+                let vals = keys.map { day in
+                    (dailyByCat[day] ?? [:]).filter { !topSet.contains($0.key) }.values.reduce(0, +)
+                }
+                let sum = vals.reduce(0, +)
+                if sum > 0 {
+                    series.append(LineChartSeries(
+                        id: "__other_models__",
+                        label: "其他",
+                        colorIndex: 4,
+                        values: vals,
+                        total: sum
+                    ))
+                }
+            }
+        case .source:
+            let userVals = keys.map { dailyUserMsgs[$0] ?? 0 }
+            series.append(LineChartSeries(
+                id: "用户提问",
+                label: "用户提问",
+                colorIndex: 0,
+                values: userVals,
+                total: totalUserMsgs
+            ))
+            for (idx, src) in ["聊天回复", "子智能体", "上下文压缩"].enumerated() {
+                let vals = keys.map { dailyByCat[$0]?[src] ?? 0 }
+                let sum = vals.reduce(0, +)
+                if sum > 0 {
+                    series.append(LineChartSeries(
+                        id: src,
+                        label: src,
+                        colorIndex: idx + 1,
+                        values: vals,
+                        total: sum
+                    ))
+                }
+            }
+        }
+
+        let grandTotal = totalUserMsgs + totalModelCalls
+        return MultiLineChartSnapshot(
+            totalCount: grandTotal,
+            subtitleCountText: "含用户提问 \(TokenFormat.exactInt(totalUserMsgs)) 条 · 模型调用 \(TokenFormat.exactInt(totalModelCalls)) 次",
+            dayKeys: keys,
+            dayLabels: labels,
+            series: series
         )
     }
 }

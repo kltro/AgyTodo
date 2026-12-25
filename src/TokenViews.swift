@@ -13,6 +13,9 @@ struct TokenDashboardView: View {
     @State private var selectedAnalysisDay: StackedDayColumn? = nil
     @State private var expandedConvID: String? = nil
     @State private var showAllConversations = false
+    @State private var weekExpansionOverrides: [String: Bool] = [:]
+    @State private var selectedToolDayIndex: Int? = nil
+    @State private var selectedMsgDayIndex: Int? = nil
 
     private let kpiColumns = [
         GridItem(.flexible(), spacing: 8),
@@ -53,6 +56,9 @@ struct TokenDashboardView: View {
                         case .analysis:
                             usageHistoryCard
                             chatRankingCard
+                            weeklyUsageCard
+                            toolActivityCard
+                            messageActivityCard
                         }
                     }
                 }
@@ -1376,6 +1382,257 @@ struct TokenDashboardView: View {
         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 
+    // MARK: - 每周用量 / 工具活动 / 消息折线图
+
+    private var weeklyUsageCard: some View {
+        let groups = tokenStore.weeklyGroups
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("每周用量")
+                .font(.system(size: 13.5, weight: .semibold))
+
+            // 表头
+            HStack {
+                Text("周期")
+                Spacer()
+                Text("Token 总量")
+            }
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(.secondary)
+            .padding(.top, 2)
+
+            Divider().opacity(0.18)
+
+            VStack(spacing: 0) {
+                ForEach(Array(groups.enumerated()), id: \.element.id) { idx, group in
+                    let hasData = group.totalTokens > 0
+                    let defaultExpanded = (idx == 0 && hasData)
+                    let isExpanded = weekExpansionOverrides[group.id] ?? defaultExpanded
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Button {
+                            guard hasData else { return }
+                            weekExpansionOverrides[group.id] = !isExpanded
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(group.rangeLabel)
+                                    .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(hasData ? .primary : .secondary)
+                                if hasData {
+                                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if hasData {
+                                    Text(TokenFormat.chineseCompact(group.totalTokens))
+                                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                        .foregroundStyle(.primary)
+                                } else {
+                                    Text("暂无数据")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(.vertical, 7)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        if isExpanded && hasData {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(group.subtitle)
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.bottom, 2)
+
+                                ForEach(group.items) { item in
+                                    HStack(spacing: 6) {
+                                        Text(item.label)
+                                            .font(.system(size: 11, design: item.id.hasPrefix("model-") ? .monospaced : .default))
+                                            .foregroundStyle(.primary.opacity(0.88))
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        Spacer()
+                                        Text(TokenFormat.sharePercent(item.share))
+                                            .font(.system(size: 11, design: .rounded))
+                                            .foregroundStyle(.secondary)
+                                        Text(TokenFormat.chineseCompact(item.tokens))
+                                            .font(.system(size: 10.5, design: .rounded))
+                                            .foregroundStyle(.secondary)
+                                            .frame(width: 58, alignment: .trailing)
+                                    }
+                                    .padding(.vertical, 2)
+                                }
+                            }
+                            .padding(.bottom, 8)
+                        }
+                    }
+                    Divider().opacity(0.14)
+                }
+            }
+        }
+        .padding(12)
+        .background(cardBg)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(cardBorder, lineWidth: 0.6)
+        )
+    }
+
+    private var toolActivityCard: some View {
+        let snap = tokenStore.toolActivityChart
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("工具活动")
+                        .font(.system(size: 13.5, weight: .semibold))
+                    Text("查看一段时间内使用了哪些工具")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                windowPillSelector(selection: Binding(
+                    get: { tokenStore.toolWindow },
+                    set: {
+                        selectedToolDayIndex = nil
+                        tokenStore.toolWindow = $0
+                    }
+                ))
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("工具调用")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                Text(TokenFormat.exactInt(snap.totalCount))
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .foregroundStyle(.primary)
+            }
+
+            MultiSeriesLineChartView(
+                snapshot: snap,
+                selectedIndex: $selectedToolDayIndex
+            )
+        }
+        .padding(12)
+        .background(cardBg)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(cardBorder, lineWidth: 0.6)
+        )
+    }
+
+    private var messageActivityCard: some View {
+        let snap = tokenStore.messageActivityChart
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("消息")
+                        .font(.system(size: 13.5, weight: .semibold))
+                    Text("跟踪一段时间内发送的提问与模型调用")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+            }
+
+            HStack(spacing: 6) {
+                windowPillSelector(selection: Binding(
+                    get: { tokenStore.messageWindow },
+                    set: {
+                        selectedMsgDayIndex = nil
+                        tokenStore.messageWindow = $0
+                    }
+                ))
+
+                Spacer(minLength: 4)
+
+                HStack(spacing: 2) {
+                    ForEach(MessageChartDimension.allCases) { dim in
+                        let selected = tokenStore.messageDimension == dim
+                        Button {
+                            selectedMsgDayIndex = nil
+                            tokenStore.messageDimension = dim
+                        } label: {
+                            Text(dim.label)
+                                .font(.system(size: 10.5, weight: selected ? .semibold : .medium))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3.5)
+                                .background(
+                                    Capsule()
+                                        .fill(selected ? Color.primary.opacity(todoStore.isVisuallyActive ? 0.16 : 0.22) : Color.clear)
+                                )
+                                .foregroundStyle(selected ? Color.primary : Color.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(2)
+                .background(Color.primary.opacity(0.06))
+                .clipShape(Capsule())
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("消息与调用")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(TokenFormat.exactInt(snap.totalCount))
+                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                        .foregroundStyle(.primary)
+                    Text(snap.subtitleCountText)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            MultiSeriesLineChartView(
+                snapshot: snap,
+                selectedIndex: $selectedMsgDayIndex
+            )
+        }
+        .padding(12)
+        .background(cardBg)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(cardBorder, lineWidth: 0.6)
+        )
+    }
+
+    private func windowPillSelector(selection: Binding<TokenAnalysisWindow>) -> some View {
+        HStack(spacing: 2) {
+            ForEach(TokenAnalysisWindow.allCases) { win in
+                let selected = selection.wrappedValue == win
+                Button {
+                    selection.wrappedValue = win
+                } label: {
+                    Text(win.label)
+                        .font(.system(size: 10.5, weight: selected ? .semibold : .medium))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3.5)
+                        .background(
+                            Capsule()
+                                .fill(selected ? Color.primary.opacity(todoStore.isVisuallyActive ? 0.16 : 0.22) : Color.clear)
+                        )
+                        .foregroundStyle(selected ? Color.primary : Color.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(Color.primary.opacity(0.06))
+        .clipShape(Capsule())
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
     // MARK: - 底部状态条
 
     private var footerBar: some View {
@@ -1406,5 +1663,192 @@ struct TokenDashboardView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+    }
+}
+
+private struct MultiSeriesLineChartView: View {
+    let snapshot: MultiLineChartSnapshot
+    @Binding var selectedIndex: Int?
+
+    private var niceMaxY: Int {
+        let rawMax = snapshot.series.flatMap(\.values).max() ?? 0
+        guard rawMax > 0 else { return 3 }
+        // 取整洁的 3 等分上界
+        let stepBase = max(1, Int(ceil(Double(rawMax) / 3.0)))
+        let mag = pow(10.0, floor(log10(Double(stepBase))))
+        let norm = Double(stepBase) / mag
+        let niceNorm: Double
+        if norm <= 1.0 { niceNorm = 1.0 }
+        else if norm <= 1.5 { niceNorm = 1.5 }
+        else if norm <= 2.0 { niceNorm = 2.0 }
+        else if norm <= 2.5 { niceNorm = 2.5 }
+        else if norm <= 3.0 { niceNorm = 3.0 }
+        else if norm <= 4.0 { niceNorm = 4.0 }
+        else if norm <= 5.0 { niceNorm = 5.0 }
+        else { niceNorm = 10.0 }
+        let step = max(1, Int(ceil(niceNorm * mag)))
+        return step * 3
+    }
+
+    var body: some View {
+        let maxY = niceMaxY
+        let count = snapshot.dayKeys.count
+
+        VStack(alignment: .leading, spacing: 8) {
+            if count == 0 || snapshot.series.isEmpty {
+                Text("当前时间范围内暂无记录")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 20)
+            } else {
+                HStack(alignment: .top, spacing: 6) {
+                    // 左侧 Y 轴 4 档刻度
+                    VStack(alignment: .trailing) {
+                        Text(TokenFormat.exactInt(maxY))
+                        Spacer()
+                        Text(TokenFormat.exactInt((maxY * 2) / 3))
+                        Spacer()
+                        Text(TokenFormat.exactInt(maxY / 3))
+                        Spacer()
+                        Text("0")
+                    }
+                    .font(.system(size: 9.5, design: .rounded))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 34, height: 118, alignment: .trailing)
+
+                    // 折线绘图区
+                    GeometryReader { geo in
+                        let w = geo.size.width
+                        let h = geo.size.height
+                        let stepX = count > 1 ? w / CGFloat(count - 1) : 0
+
+                        ZStack(alignment: .topLeading) {
+                            VStack {
+                                Divider().opacity(0.12)
+                                Spacer()
+                                Divider().opacity(0.12)
+                                Spacer()
+                                Divider().opacity(0.12)
+                                Spacer()
+                                Divider().opacity(0.18)
+                            }
+
+                            ForEach(snapshot.series) { s in
+                                Path { path in
+                                    for (idx, val) in s.values.enumerated() {
+                                        let x = count > 1 ? CGFloat(idx) * stepX : w / 2
+                                        let ratio = Double(val) / Double(maxY)
+                                        let y = h - CGFloat(ratio) * (h - 6)
+                                        if idx == 0 {
+                                            path.move(to: CGPoint(x: x, y: y))
+                                        } else {
+                                            path.addLine(to: CGPoint(x: x, y: y))
+                                        }
+                                    }
+                                }
+                                .stroke(
+                                    ProjectStyle.chartColor(index: s.colorIndex),
+                                    style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)
+                                )
+                            }
+
+                            if let sel = selectedIndex, sel >= 0, sel < count {
+                                let x = count > 1 ? CGFloat(sel) * stepX : w / 2
+                                Path { p in
+                                    p.move(to: CGPoint(x: x, y: 0))
+                                    p.addLine(to: CGPoint(x: x, y: h))
+                                }
+                                .stroke(Color.primary.opacity(0.28), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+
+                                ForEach(snapshot.series) { s in
+                                    let val = sel < s.values.count ? s.values[sel] : 0
+                                    let y = h - CGFloat(Double(val) / Double(maxY)) * (h - 6)
+                                    Circle()
+                                        .fill(ProjectStyle.chartColor(index: s.colorIndex))
+                                        .frame(width: 6, height: 6)
+                                        .overlay(Circle().stroke(Color.white, lineWidth: 1))
+                                        .position(x: x, y: y)
+                                }
+                            }
+
+                            // 按天透明点击热区
+                            HStack(spacing: 0) {
+                                ForEach(0..<count, id: \.self) { idx in
+                                    Color.clear
+                                        .contentShape(Rectangle())
+                                        .onTapGesture {
+                                            selectedIndex = (selectedIndex == idx) ? nil : idx
+                                        }
+                                }
+                            }
+                        }
+                    }
+                    .frame(height: 118)
+                }
+
+                // X 轴首/中/尾日期刻度
+                if let first = snapshot.dayLabels.first, let last = snapshot.dayLabels.last {
+                    let mid = snapshot.dayLabels[snapshot.dayLabels.count / 2]
+                    HStack {
+                        Text(first)
+                        Spacer()
+                        Text(mid)
+                        Spacer()
+                        Text(last)
+                    }
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 40)
+                }
+
+                if let sel = selectedIndex, sel >= 0, sel < count {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(snapshot.dayKeys[sel])
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.primary)
+                        ForEach(snapshot.series) { s in
+                            let val = sel < s.values.count ? s.values[sel] : 0
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(ProjectStyle.chartColor(index: s.colorIndex))
+                                    .frame(width: 6, height: 6)
+                                Text(s.label)
+                                Spacer()
+                                Text(TokenFormat.exactInt(val))
+                            }
+                        }
+                    }
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .padding(7)
+                    .background(Color.primary.opacity(0.05))
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+
+                // 底部彩色圆点图例
+                let cols = [
+                    GridItem(.adaptive(minimum: 120), spacing: 8),
+                ]
+                LazyVGrid(columns: cols, alignment: .leading, spacing: 5) {
+                    ForEach(snapshot.series) { s in
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(ProjectStyle.chartColor(index: s.colorIndex))
+                                .frame(width: 6.5, height: 6.5)
+                            Text(s.label)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.primary.opacity(0.86))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Text("(\(TokenFormat.exactInt(s.total)))")
+                                .font(.system(size: 9.5, design: .rounded))
+                                .foregroundStyle(.secondary)
+                        }
+                        .help("\(s.label)：\(TokenFormat.exactInt(s.total))")
+                    }
+                }
+                .padding(.top, 2)
+            }
+        }
     }
 }
