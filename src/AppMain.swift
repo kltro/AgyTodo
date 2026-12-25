@@ -21,8 +21,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem?
     private var isWindowFocused = false
     private var isHovering = false
+    private var isWindowReady = false
 
     private static let frameDefaultsKey = "AgyTodoWindowFrame"
+    private static let legacyBundleID = "com.agytodo.app"
+
+    static func migrateLegacyDefaultsIfNeeded() {
+        let standard = UserDefaults.standard
+        guard let legacy = UserDefaults(suiteName: legacyBundleID) else { return }
+        let keys = [
+            frameDefaultsKey,
+            TodoStore.modeDefaultsKey,
+            TodoStore.desktopIdleOpacityKey,
+            TodoStore.activeOpacityKey,
+        ]
+        for key in keys {
+            if standard.object(forKey: key) == nil, let oldValue = legacy.object(forKey: key) {
+                standard.set(oldValue, forKey: key)
+            }
+        }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -39,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         updateStatusItemTitle(count: store.openCount)
         showWindow(activateApp: store.windowMode != .desktop)
+        isWindowReady = true
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -162,7 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         win.isOpaque = false
         win.backgroundColor = .clear
         win.hasShadow = true
-        win.minSize = NSSize(width: 340, height: 420)
+        win.minSize = NSSize(width: 360, height: 420)
         win.isMovable = true
         win.isMovableByWindowBackground = true
 
@@ -177,13 +196,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.updateWindowOpacity(animated: true)
             }
         )
-        win.contentView = NSHostingView(rootView: rootView)
+        let hostingView = NSHostingView(rootView: rootView)
+        hostingView.sizingOptions = []
+        hostingView.translatesAutoresizingMaskIntoConstraints = true
+        hostingView.autoresizingMask = [.width, .height]
+        win.contentView = hostingView
+        win.setFrame(initialFrame, display: false)
         window = win
         applyWindowMode(store.windowMode)
     }
 
     private func applyWindowMode(_ mode: WindowMode) {
         guard let win = window else { return }
+        let preservedFrame = win.frame
 
         switch mode {
         case .desktop:
@@ -207,6 +232,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             win.isMovableByWindowBackground = true
         }
 
+        if win.frame != preservedFrame {
+            win.setFrame(preservedFrame, display: false)
+        }
         win.standardWindowButton(.closeButton)?.isHidden = true
         win.standardWindowButton(.miniaturizeButton)?.isHidden = true
         win.standardWindowButton(.zoomButton)?.isHidden = true
@@ -285,6 +313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func windowDidMove(_ notification: Notification) {
+        guard isWindowReady, store.windowMode != .desktop else { return }
         saveFrame()
     }
 
@@ -297,7 +326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func saveFrame() {
-        guard let frame = window?.frame else { return }
+        guard isWindowReady, let frame = window?.frame else { return }
         UserDefaults.standard.set(NSStringFromRect(frame), forKey: Self.frameDefaultsKey)
     }
 }
@@ -309,6 +338,7 @@ enum AgyDockEntry {
             TokenStore.runVerificationDump()
             return
         }
+        AppDelegate.migrateLegacyDefaultsIfNeeded()
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate

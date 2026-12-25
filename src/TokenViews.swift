@@ -58,6 +58,8 @@ struct TokenDashboardView: View {
                 } label: {
                     Text(range.label)
                         .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4.5)
                         .background(

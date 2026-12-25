@@ -223,6 +223,7 @@ struct AgyDockRootView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onHover { hovering in
             onHoverChanged(hovering)
         }
@@ -287,11 +288,10 @@ struct AgyDockRootView: View {
     }
 
     private var headerBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             sectionSwitcher
 
-            WindowDragHandle(isDraggable: store.windowMode != .desktop)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Spacer(minLength: 4)
 
             Button {
                 store.windowMode = store.windowMode.next
@@ -301,6 +301,8 @@ struct AgyDockRootView: View {
                         .font(.system(size: 11))
                     Text(store.windowMode.title)
                         .font(.system(size: 10.5, weight: .medium))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
@@ -308,6 +310,8 @@ struct AgyDockRootView: View {
                 .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
             .help(store.windowMode == .desktop ? "贴桌面层（固定位置，拖边缘可调大小；切到普通/置顶可移动位置）· 点击切换模式" : "点击切换窗口层级：贴桌面层 / 始终置顶 / 普通窗口")
 
             Button {
@@ -454,8 +458,9 @@ struct AgyDockRootView: View {
             .buttonStyle(.plain)
             .help("收起到菜单栏")
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .frame(height: 40)
+        .background(WindowDragHandle(isDraggable: store.windowMode != .desktop))
     }
 
     private var sectionSwitcher: some View {
@@ -473,9 +478,13 @@ struct AgyDockRootView: View {
                             .font(.system(size: 10.5, weight: .semibold))
                         Text(section.label)
                             .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                         if section == .todo {
                             Text("\(store.openCount)")
                                 .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                                 .padding(.horizontal, 4.5)
                                 .padding(.vertical, 0.5)
                                 .background(
@@ -496,6 +505,7 @@ struct AgyDockRootView: View {
                     .foregroundStyle(isSelected ? Color.primary : Color.secondary)
                 }
                 .buttonStyle(.plain)
+                .fixedSize(horizontal: true, vertical: false)
             }
         }
         .padding(2)
@@ -503,6 +513,8 @@ struct AgyDockRootView: View {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(Color.primary.opacity(0.06))
         )
+        .fixedSize(horizontal: true, vertical: false)
+        .layoutPriority(2)
     }
 
     private var projectTabsBar: some View {
