@@ -1,0 +1,421 @@
+import AppKit
+import SwiftUI
+
+struct DockCardModifier: ViewModifier {
+    let isActive: Bool
+    var cornerRadius: CGFloat = 12
+    var padding: CGFloat = 12
+
+    private var cardBg: Color {
+        isActive
+            ? Color(nsColor: .controlBackgroundColor).opacity(0.86)
+            : Color.primary.opacity(0.06)
+    }
+
+    private var borderGradient: LinearGradient {
+        LinearGradient(
+            colors: [
+                Color.white.opacity(isActive ? 0.16 : 0.12),
+                Color.primary.opacity(isActive ? 0.08 : 0.05),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .padding(padding)
+            .background(cardBg)
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(borderGradient, lineWidth: 0.6)
+            )
+    }
+}
+
+struct HoverRowModifier: ViewModifier {
+    var cornerRadius: CGFloat = 6
+    @State private var isHovered = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(isHovered ? Color.primary.opacity(0.05) : Color.clear)
+            )
+            .onHover { hovering in
+                isHovered = hovering
+            }
+    }
+}
+
+extension View {
+    func dockCard(isActive: Bool, cornerRadius: CGFloat = 12, padding: CGFloat = 12) -> some View {
+        modifier(DockCardModifier(isActive: isActive, cornerRadius: cornerRadius, padding: padding))
+    }
+
+    func hoverRowHighlight(cornerRadius: CGFloat = 6) -> some View {
+        modifier(HoverRowModifier(cornerRadius: cornerRadius))
+    }
+}
+
+struct DockPillPicker<Option: Identifiable & Hashable>: View {
+    let options: [Option]
+    @Binding var selection: Option
+    let isVisuallyActive: Bool
+    var horizontalPadding: CGFloat = 8
+    var verticalPadding: CGFloat = 3.5
+    var fontSize: CGFloat = 10.5
+    let label: (Option) -> String
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options) { option in
+                let selected = selection == option
+                Button {
+                    withAnimation(.easeInOut(duration: 0.14)) {
+                        selection = option
+                    }
+                } label: {
+                    Text(label(option))
+                        .font(.system(size: fontSize, weight: selected ? .semibold : .medium))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, horizontalPadding)
+                        .padding(.vertical, verticalPadding)
+                        .background(
+                            Capsule()
+                                .fill(selected ? Color.primary.opacity(isVisuallyActive ? 0.16 : 0.22) : Color.clear)
+                        )
+                        .foregroundStyle(selected ? Color.primary : Color.secondary)
+                }
+                .buttonStyle(.plain)
+                .fixedSize(horizontal: true, vertical: false)
+            }
+        }
+        .padding(2)
+        .background(Color.primary.opacity(0.06))
+        .clipShape(Capsule())
+        .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+struct ExactDetailStrip: View {
+    let totals: TokenTotals
+    let includeCalls: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2.5) {
+            if includeCalls {
+                HStack {
+                    Text("调用次数")
+                    Spacer()
+                    Text(TokenFormat.exactInt(totals.calls))
+                        .monospacedDigit()
+                }
+            }
+            HStack {
+                Text("新输入")
+                Spacer()
+                Text(TokenFormat.exact(totals.inputTokens))
+                    .monospacedDigit()
+            }
+            HStack {
+                Text("缓存读取（\(TokenFormat.percent(totals.cacheHitRate))）")
+                Spacer()
+                Text(TokenFormat.exact(totals.cacheReadTokens))
+                    .monospacedDigit()
+            }
+            HStack {
+                Text("输出")
+                Spacer()
+                Text(TokenFormat.exact(totals.outputTokens))
+                    .monospacedDigit()
+            }
+            HStack {
+                Text("总计")
+                    .fontWeight(.semibold)
+                Spacer()
+                Text(TokenFormat.exact(totals.totalTokens))
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+            }
+        }
+        .font(.system(size: 10.5, design: .monospaced))
+        .foregroundStyle(.secondary)
+        .padding(7)
+        .background(Color.primary.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+}
+
+struct CompactDayDetailStrip: View {
+    let label: String
+    let totals: TokenTotals
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2.5) {
+            HStack {
+                Text(label)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.primary)
+                Spacer()
+                Text("总 \(TokenFormat.chineseCompact(totals.totalTokens)) · \(TokenFormat.exactInt(totals.calls)) 次")
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.primary)
+                    .monospacedDigit()
+            }
+            Text("入 \(TokenFormat.exact(totals.inputTokens)) · 缓存 \(TokenFormat.exact(totals.cacheReadTokens))（\(TokenFormat.percent(totals.cacheHitRate))）· 出 \(TokenFormat.exact(totals.outputTokens))")
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.system(size: 10, design: .monospaced))
+        .padding(7)
+        .background(Color.primary.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+}
+
+struct MultiSeriesLineChartView: View {
+    let snapshot: MultiLineChartSnapshot
+    @Binding var selectedDayKey: String?
+
+    private var niceMaxY: Int {
+        let rawMax = snapshot.series.flatMap(\.values).max() ?? 0
+        guard rawMax > 0 else { return 3 }
+        let stepBase = max(1, Int(ceil(Double(rawMax) / 3.0)))
+        let mag = pow(10.0, floor(log10(Double(stepBase))))
+        let norm = Double(stepBase) / mag
+        let niceNorm: Double
+        if norm <= 1.0 { niceNorm = 1.0 }
+        else if norm <= 1.5 { niceNorm = 1.5 }
+        else if norm <= 2.0 { niceNorm = 2.0 }
+        else if norm <= 2.5 { niceNorm = 2.5 }
+        else if norm <= 3.0 { niceNorm = 3.0 }
+        else if norm <= 4.0 { niceNorm = 4.0 }
+        else if norm <= 5.0 { niceNorm = 5.0 }
+        else { niceNorm = 10.0 }
+        let step = max(1, Int(ceil(niceNorm * mag)))
+        return step * 3
+    }
+
+    private var selectedIndex: Int? {
+        guard let key = selectedDayKey else { return nil }
+        return snapshot.dayKeys.firstIndex(of: key)
+    }
+
+    var body: some View {
+        let maxY = niceMaxY
+        let count = snapshot.dayKeys.count
+        let verticalInset: CGFloat = 5
+        let plotHeight: CGFloat = 122
+
+        VStack(alignment: .leading, spacing: 8) {
+            if count == 0 || snapshot.series.isEmpty {
+                Text("当前时间范围内暂无记录")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 20)
+            } else {
+                HStack(alignment: .top, spacing: 6) {
+                    // 左侧 Y 轴 4 档刻度
+                    VStack(alignment: .trailing) {
+                        Text(TokenFormat.exactInt(maxY))
+                        Spacer()
+                        Text(TokenFormat.exactInt((maxY * 2) / 3))
+                        Spacer()
+                        Text(TokenFormat.exactInt(maxY / 3))
+                        Spacer()
+                        Text("0")
+                    }
+                    .font(.system(size: 9.5, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 42, height: plotHeight, alignment: .trailing)
+
+                    // 折线绘图区
+                    GeometryReader { geo in
+                        let w = geo.size.width
+                        let h = geo.size.height
+                        let usableH = max(10, h - verticalInset * 2)
+                        let baseY = h - verticalInset
+                        let stepX = count > 1 ? w / CGFloat(count - 1) : 0
+
+                        ZStack(alignment: .topLeading) {
+                            VStack {
+                                Divider().opacity(0.12)
+                                Spacer()
+                                Divider().opacity(0.12)
+                                Spacer()
+                                Divider().opacity(0.12)
+                                Spacer()
+                                Divider().opacity(0.18)
+                            }
+                            .padding(.vertical, verticalInset)
+
+                            if let primary = snapshot.series.first, count > 1 {
+                                let primaryColor = ProjectStyle.chartColor(index: primary.colorIndex)
+                                Path { path in
+                                    path.move(to: CGPoint(x: 0, y: baseY))
+                                    for (idx, val) in primary.values.enumerated() {
+                                        let x = CGFloat(idx) * stepX
+                                        let y = baseY - CGFloat(Double(val) / Double(maxY)) * usableH
+                                        path.addLine(to: CGPoint(x: x, y: y))
+                                    }
+                                    path.addLine(to: CGPoint(x: CGFloat(count - 1) * stepX, y: baseY))
+                                    path.closeSubpath()
+                                }
+                                .fill(
+                                    LinearGradient(
+                                        colors: [
+                                            primaryColor.opacity(0.12),
+                                            primaryColor.opacity(0.0),
+                                        ],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                )
+                            }
+
+                            ForEach(snapshot.series) { s in
+                                Path { path in
+                                    for (idx, val) in s.values.enumerated() {
+                                        let x = count > 1 ? CGFloat(idx) * stepX : w / 2
+                                        let ratio = Double(val) / Double(maxY)
+                                        let y = baseY - CGFloat(ratio) * usableH
+                                        if idx == 0 {
+                                            path.move(to: CGPoint(x: x, y: y))
+                                        } else {
+                                            path.addLine(to: CGPoint(x: x, y: y))
+                                        }
+                                    }
+                                }
+                                .stroke(
+                                    ProjectStyle.chartColor(index: s.colorIndex),
+                                    style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)
+                                )
+                            }
+
+                            if let sel = selectedIndex, sel >= 0, sel < count {
+                                let x = count > 1 ? CGFloat(sel) * stepX : w / 2
+                                Path { p in
+                                    p.move(to: CGPoint(x: x, y: verticalInset))
+                                    p.addLine(to: CGPoint(x: x, y: baseY))
+                                }
+                                .stroke(Color.primary.opacity(0.28), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+
+                                ForEach(snapshot.series) { s in
+                                    let val = sel < s.values.count ? s.values[sel] : 0
+                                    let y = baseY - CGFloat(Double(val) / Double(maxY)) * usableH
+                                    Circle()
+                                        .fill(ProjectStyle.chartColor(index: s.colorIndex))
+                                        .frame(width: 6.5, height: 6.5)
+                                        .overlay(Circle().stroke(Color.white, lineWidth: 1.1))
+                                        .position(x: x, y: y)
+                                }
+                            }
+                        }
+                        .contentShape(Rectangle())
+                        .gesture(
+                            SpatialTapGesture()
+                                .onEnded { value in
+                                    let idx: Int
+                                    if count > 1 && w > 0 {
+                                        let raw = Int(round((value.location.x / w) * CGFloat(count - 1)))
+                                        idx = min(max(0, raw), count - 1)
+                                    } else {
+                                        idx = 0
+                                    }
+                                    let tappedKey = snapshot.dayKeys[idx]
+                                    selectedDayKey = (selectedDayKey == tappedKey) ? nil : tappedKey
+                                }
+                        )
+                    }
+                    .frame(height: plotHeight)
+                }
+
+                // X 轴首/中/尾日期刻度
+                if let first = snapshot.dayLabels.first, let last = snapshot.dayLabels.last {
+                    let mid = snapshot.dayLabels[snapshot.dayLabels.count / 2]
+                    HStack {
+                        Text(first)
+                        Spacer()
+                        Text(mid)
+                        Spacer()
+                        Text(last)
+                    }
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 48)
+                }
+
+                if let sel = selectedIndex, sel >= 0, sel < count {
+                    let daySum = snapshot.series.reduce(0) { acc, s in
+                        acc + (sel < s.values.count ? s.values[sel] : 0)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack {
+                            Text(snapshot.dayKeys[sel])
+                                .fontWeight(.semibold)
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Text("共 \(TokenFormat.exactInt(daySum))")
+                                .fontWeight(.semibold)
+                                .foregroundStyle(.primary)
+                                .monospacedDigit()
+                        }
+                        ForEach(snapshot.series) { s in
+                            let val = sel < s.values.count ? s.values[sel] : 0
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(ProjectStyle.chartColor(index: s.colorIndex))
+                                    .frame(width: 6, height: 6)
+                                Text(s.label)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer()
+                                Text(TokenFormat.exactInt(val))
+                                    .monospacedDigit()
+                            }
+                        }
+                    }
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .padding(7)
+                    .background(Color.primary.opacity(0.05))
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+
+                // 底部彩色圆点图例
+                let cols = [
+                    GridItem(.adaptive(minimum: 120), spacing: 8),
+                ]
+                LazyVGrid(columns: cols, alignment: .leading, spacing: 5) {
+                    ForEach(snapshot.series) { s in
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(ProjectStyle.chartColor(index: s.colorIndex))
+                                .frame(width: 6.5, height: 6.5)
+                            Text(s.label)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.primary.opacity(0.86))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Text("(\(TokenFormat.exactInt(s.total)))")
+                                .font(.system(size: 9.5, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        .help("\(s.label)：\(TokenFormat.exactInt(s.total))")
+                    }
+                }
+                .padding(.top, 2)
+            }
+        }
+    }
+}

@@ -99,6 +99,7 @@ struct HorizontalWheelScrollView<Content: View>: NSViewRepresentable {
         }
     }
 
+    @MainActor
     final class Coordinator {
         var hostingView: NSHostingView<Content>
         var lastScrollTrigger: Int = 0

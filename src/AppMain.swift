@@ -14,6 +14,7 @@ final class DockWindow: NSWindow {
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let store = TodoStore()
     private let tokenStore = TokenStore()
@@ -307,7 +308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func loadSavedFrame() -> NSRect? {
         guard let str = UserDefaults.standard.string(forKey: Self.frameDefaultsKey) else { return nil }
         let rect = NSRectFromString(str)
-        guard rect.width >= 340, rect.height >= 420 else { return nil }
+        guard rect.width >= 360, rect.height >= 420 else { return nil }
         guard NSScreen.screens.contains(where: { $0.visibleFrame.intersects(rect) }) else { return nil }
         return rect
     }
@@ -322,7 +323,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        saveFrame()
+        if store.windowMode != .desktop {
+            saveFrame()
+        }
     }
 
     private func saveFrame() {

@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import SwiftUI
 
+@MainActor
 final class TodoStore: ObservableObject {
     static let dataDirURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini/todo", isDirectory: true)
     static let dataFileURL = dataDirURL.appendingPathComponent("todos.json")
@@ -66,13 +67,8 @@ final class TodoStore: ObservableObject {
     var onOpacityChanged: (() -> Void)?
 
     private var lastKnownData: Data?
+    private var lastFileSignature: (mtime: TimeInterval, size: UInt64)?
     private var dirSource: DispatchSourceFileSystemObject?
-
-    private static let isoFormatter: ISO8601DateFormatter = {
-        let fmt = ISO8601DateFormatter()
-        fmt.formatOptions = [.withInternetDateTime]
-        return fmt
-    }()
 
     init() {
         if let raw = UserDefaults.standard.string(forKey: Self.modeDefaultsKey),
@@ -178,7 +174,9 @@ final class TodoStore: ObservableObject {
             queue: .main
         )
         source.setEventHandler { [weak self] in
-            self?.reloadFromDisk()
+            MainActor.assumeIsolated {
+                self?.reloadFromDisk()
+            }
         }
         source.setCancelHandler {
             close(fd)
@@ -188,10 +186,34 @@ final class TodoStore: ObservableObject {
     }
 
     func reloadFromDisk() {
+        let path = Self.dataFileURL.path
+        guard FileManager.default.fileExists(atPath: path) else {
+            if !items.isEmpty || lastKnownData != nil || lastFileSignature != nil {
+                lastKnownData = nil
+                lastFileSignature = nil
+                items = []
+                onCountChanged?(0)
+            }
+            return
+        }
+
+        let currentSig: (mtime: TimeInterval, size: UInt64)?
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: path) {
+            let size = (attrs[.size] as? NSNumber)?.uint64Value ?? 0
+            let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+            currentSig = (mtime, size)
+            if let prev = lastFileSignature, prev.size == size, abs(prev.mtime - mtime) < 0.001 {
+                return
+            }
+        } else {
+            currentSig = nil
+        }
+
         guard let data = try? Data(contentsOf: Self.dataFileURL) else {
             return
         }
         if data == lastKnownData {
+            lastFileSignature = currentSig
             return
         }
         let decoder = JSONDecoder()
@@ -199,6 +221,7 @@ final class TodoStore: ObservableObject {
             return
         }
         lastKnownData = data
+        lastFileSignature = currentSig
         items = decoded.items
         if let selected = selectedProject, !projects.contains(selected) {
             selectedProject = nil
@@ -221,11 +244,16 @@ final class TodoStore: ObservableObject {
             try? encoded.write(to: Self.dataFileURL, options: .atomic)
             try? FileManager.default.removeItem(at: tmpURL)
         }
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: Self.dataFileURL.path) {
+            let size = (attrs[.size] as? NSNumber)?.uint64Value ?? 0
+            let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+            lastFileSignature = (mtime, size)
+        }
         onCountChanged?(openCount)
     }
 
     private func nowString() -> String {
-        Self.isoFormatter.string(from: Date())
+        Date().ISO8601Format()
     }
 
     private func nextItemID() -> String {
@@ -380,8 +408,10 @@ final class TodoStore: ObservableObject {
             config.activates = true
             NSWorkspace.shared.openApplication(at: appURL, configuration: config) { [weak self] _, error in
                 guard error != nil else { return }
-                DispatchQueue.main.async {
-                    if let app = targetApp, app.activate(options: [.activateAllWindows]) {
+                Task { @MainActor [weak self] in
+                    let fallbackRunning = NSRunningApplication.runningApplications(withBundleIdentifier: Self.antigravityBundleID)
+                    let fallbackApp = fallbackRunning.first { $0.activationPolicy == .regular } ?? fallbackRunning.first
+                    if let app = fallbackApp, app.activate(options: [.activateAllWindows]) {
                         return
                     }
                     self?.bannerMessage = "已复制标题，但未能自动切到 Antigravity，请手动切换后按 ⌘K 粘贴"

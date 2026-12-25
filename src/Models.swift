@@ -458,6 +458,7 @@ struct ConversationUsageRow: Identifiable, Equatable {
 struct TokenAnalysisSnapshot: Equatable {
     var startDateLabel: String = ""
     var endDateLabel: String = ""
+    var canGoPrev: Bool = false
     var canGoNext: Bool = false
     var windowTotals: TokenTotals = TokenTotals()
     var columns: [StackedDayColumn] = []
@@ -481,7 +482,8 @@ struct WeeklyUsageGroup: Identifiable, Equatable {
     var totalCalls: Int
     var userMessages: Int
     var toolCallCount: Int
-    var items: [WeeklyBreakdownItem]
+    var sourceItems: [WeeklyBreakdownItem]
+    var modelItems: [WeeklyBreakdownItem]
 }
 
 struct LineChartSeries: Identifiable, Equatable {
@@ -494,41 +496,25 @@ struct LineChartSeries: Identifiable, Equatable {
 
 struct MultiLineChartSnapshot: Equatable {
     var totalCount: Int = 0
+    var metricTitle: String = ""
     var subtitleCountText: String = ""
     var dayKeys: [String] = []
     var dayLabels: [String] = []
     var series: [LineChartSeries] = []
 }
 
-enum TokenFormat {
-    private static let numberFormatter: NumberFormatter = {
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        f.groupingSeparator = ","
-        return f
-    }()
+struct ActiveInterval: Codable, Equatable {
+    var start: Double
+    var end: Double
+}
 
+enum TokenFormat {
     static func exact(_ value: Int64) -> String {
-        numberFormatter.string(from: NSNumber(value: value)) ?? "\(value)"
+        value.formatted(.number.grouping(.automatic).locale(Locale(identifier: "en_US_POSIX")))
     }
 
     static func exactInt(_ value: Int) -> String {
-        numberFormatter.string(from: NSNumber(value: value)) ?? "\(value)"
-    }
-
-    static func compact(_ value: Int64) -> String {
-        let absVal = abs(Double(value))
-        let sign = value < 0 ? "-" : ""
-        if absVal >= 1_000_000_000 {
-            return String(format: "%@%.2fB", sign, absVal / 1_000_000_000.0)
-        }
-        if absVal >= 1_000_000 {
-            return String(format: "%@%.1fM", sign, absVal / 1_000_000.0)
-        }
-        if absVal >= 1_000 {
-            return String(format: "%@%.1fK", sign, absVal / 1_000.0)
-        }
-        return "\(value)"
+        value.formatted(.number.grouping(.automatic).locale(Locale(identifier: "en_US_POSIX")))
     }
 
     static func chineseCompact(_ value: Int64) -> String {
@@ -549,6 +535,12 @@ enum TokenFormat {
 
     static func duration(_ seconds: Double) -> String {
         let total = max(0, Int(seconds.rounded()))
+        if total == 0 {
+            return "0 分"
+        }
+        if total < 60 {
+            return "< 1 分"
+        }
         if total >= 86_400 {
             let days = total / 86_400
             let hours = (total % 86_400) / 3_600
@@ -559,8 +551,7 @@ enum TokenFormat {
             let mins = (total % 3_600) / 60
             return mins > 0 ? "\(hours) 小时 \(mins) 分" : "\(hours) 小时"
         }
-        let mins = max(1, total / 60)
-        return "\(mins) 分"
+        return "\(total / 60) 分"
     }
 
     static func percent(_ ratio: Double) -> String {

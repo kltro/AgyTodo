@@ -1,17 +1,17 @@
 import Foundation
 import SwiftUI
 
-struct DayTokenBucket: Codable, Equatable {
+struct DayTokenBucket: Codable, Equatable, Sendable {
     var totals: TokenTotals = TokenTotals()
     var byModel: [String: TokenTotals] = [:]
     var userMessages: Int = 0
     var toolCalls: [String: Int] = [:]
+    var activeIntervals: [ActiveInterval] = []
 }
 
-struct CachedTranscriptEntry: Codable, Equatable {
+struct CachedTranscriptEntry: Codable, Equatable, Sendable {
     var mtime: Double
     var fileSize: UInt64
-    var activeSeconds: Double
     var byDay: [String: DayTokenBucket]
 }
 
@@ -26,17 +26,70 @@ private struct ConversationMeta: Decodable {
     let parent_conversation_id: String?
 }
 
-final class TokenStore: ObservableObject {
-    static let brainDirURL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent(".gemini/antigravity/brain", isDirectory: true)
-    static let summaryDBURL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent(".gemini/antigravity/conversation_summaries.db")
-    static let cacheDirURL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent(".gemini/todo", isDirectory: true)
-    static let cacheFileURL = cacheDirURL.appendingPathComponent("token_cache.json")
+private struct DateCodec {
+    let calendar: Calendar
+    let dayFormatter: DateFormatter
+    let slashDayFormatter: DateFormatter
+    let cnShortDayFormatter: DateFormatter
+    let isoWithFrac: ISO8601DateFormatter
+    let isoBasic: ISO8601DateFormatter
 
-    private static let cacheVersion = 3
-    private static let maxActiveGapSeconds: TimeInterval = 1800 // 相邻事件间隔 > 30 分钟不计入活跃时长
+    init() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.firstWeekday = 2 // 周一
+        cal.timeZone = .current
+        self.calendar = cal
+
+        let df = DateFormatter()
+        df.calendar = Calendar(identifier: .gregorian)
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = .current
+        df.dateFormat = "yyyy-MM-dd"
+        self.dayFormatter = df
+
+        let sf = DateFormatter()
+        sf.calendar = Calendar(identifier: .gregorian)
+        sf.locale = Locale(identifier: "en_US_POSIX")
+        sf.timeZone = .current
+        sf.dateFormat = "yyyy/MM/dd"
+        self.slashDayFormatter = sf
+
+        let cn = DateFormatter()
+        cn.calendar = Calendar(identifier: .gregorian)
+        cn.locale = Locale(identifier: "zh_CN")
+        cn.timeZone = .current
+        cn.dateFormat = "M月d日"
+        self.cnShortDayFormatter = cn
+
+        let i1 = ISO8601DateFormatter()
+        i1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        self.isoWithFrac = i1
+
+        let i2 = ISO8601DateFormatter()
+        i2.formatOptions = [.withInternetDateTime]
+        self.isoBasic = i2
+    }
+
+    func parseISODate(_ value: String) -> Date? {
+        if let d = isoWithFrac.date(from: value) {
+            return d
+        }
+        return isoBasic.date(from: value)
+    }
+}
+
+@MainActor
+final class TokenStore: ObservableObject {
+    nonisolated static let brainDirURL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".gemini/antigravity/brain", isDirectory: true)
+    nonisolated static let summaryDBURL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".gemini/antigravity/conversation_summaries.db")
+    nonisolated static let cacheDirURL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".gemini/todo", isDirectory: true)
+    nonisolated static let cacheFileURL = cacheDirURL.appendingPathComponent("token_cache.json")
+
+    private nonisolated static let cacheVersion = 4
+    private nonisolated static let maxActiveGapSeconds: TimeInterval = 1800 // 相邻事件间隔 > 30 分钟不计入活跃时长
 
     @Published var subTab: TokenSubTab = .stats
     @Published var selectedRange: TokenRange = .last7Days {
@@ -106,61 +159,6 @@ final class TokenStore: ObservableObject {
     private var hasLoadedOnce = false
     private let scanQueue = DispatchQueue(label: "com.agydock.token-scanner", qos: .utility)
 
-    private static let gregorianCalendar: Calendar = {
-        var cal = Calendar(identifier: .gregorian)
-        cal.firstWeekday = 2 // 周一
-        cal.timeZone = .current
-        return cal
-    }()
-
-    private static let dayFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = .current
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }()
-
-    private static let slashDayFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = .current
-        f.dateFormat = "yyyy/MM/dd"
-        return f
-    }()
-
-    private static let cnShortDayFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.locale = Locale(identifier: "zh_CN")
-        f.timeZone = .current
-        f.dateFormat = "M月d日"
-        return f
-    }()
-
-    private static let timeFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = .current
-        f.dateFormat = "HH:mm"
-        return f
-    }()
-
-    private static let isoWithFrac: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-
-    private static let isoBasic: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
-        return f
-    }()
-
     func refreshIfNeeded() {
         guard !hasLoadedOnce else { return }
         hasLoadedOnce = true
@@ -174,12 +172,13 @@ final class TokenStore: ObservableObject {
         hasLoadedOnce = true
 
         scanQueue.async { [weak self] in
-            guard let self else { return }
             let result = Self.performScan(forceFullRescan: forceFullRescan)
-            DispatchQueue.main.async {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
                 self.cachedFiles = result.files
                 self.conversationTitles = result.titles
                 self.conversationParents = result.parents
+                self.lastError = result.errorMessage
                 self.lastUpdatedAt = Date()
                 self.isScanning = false
                 self.rebuildAll()
@@ -189,6 +188,9 @@ final class TokenStore: ObservableObject {
 
     func stepWindow(delta: Int) {
         // delta = +1 往前翻（更早），delta = -1 往后翻（更近）
+        if delta > 0 && !analysis.canGoPrev {
+            return
+        }
         let next = max(0, windowOffset + delta)
         if next != windowOffset {
             windowOffset = next
@@ -198,7 +200,8 @@ final class TokenStore: ObservableObject {
 
     var lastUpdatedText: String {
         guard let date = lastUpdatedAt else { return "尚未扫描" }
-        return "更新于 \(Self.timeFormatter.string(from: date))"
+        let formatted = date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+        return "更新于 \(formatted)"
     }
 
     func buildSummaryText() -> String {
@@ -246,6 +249,28 @@ final class TokenStore: ObservableObject {
                 lines.append("- \(item.category)：\(TokenFormat.sharePercent(item.share))（\(TokenFormat.chineseCompact(item.tokens))）")
             }
         }
+
+        if subTab == .analysis {
+            if let latestWeek = weeklyGroups.first(where: { $0.totalTokens > 0 }) {
+                lines.append("")
+                lines.append("本周用量（\(latestWeek.rangeLabel)）：\(TokenFormat.chineseCompact(latestWeek.totalTokens))（\(latestWeek.subtitle)）")
+            }
+            if !toolActivityChart.series.isEmpty {
+                lines.append("")
+                lines.append("工具活动（\(toolWindow.label)，共 \(TokenFormat.exactInt(toolActivityChart.totalCount)) 次）：")
+                for s in toolActivityChart.series {
+                    lines.append("- \(s.label)：\(TokenFormat.exactInt(s.total)) 次")
+                }
+            }
+            if !messageActivityChart.series.isEmpty {
+                lines.append("")
+                lines.append("消息与调用（\(messageWindow.label) · \(messageDimension.label)，\(messageActivityChart.subtitleCountText)）：")
+                for s in messageActivityChart.series {
+                    lines.append("- \(s.label)：\(TokenFormat.exactInt(s.total))")
+                }
+            }
+        }
+
         return lines.joined(separator: "\n")
     }
 
@@ -300,7 +325,7 @@ final class TokenStore: ObservableObject {
         )
     }
 
-    static func runVerificationDump() {
+    nonisolated static func runVerificationDump() {
         let t0 = CFAbsoluteTimeGetCurrent()
         let result = performScan(forceFullRescan: false)
         let elapsedMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
@@ -315,30 +340,35 @@ final class TokenStore: ObservableObject {
         )
         let weeks = buildWeeklyGroups(files: result.files, parents: result.parents)
         let tool7 = buildToolActivityChart(files: result.files, window: .days7)
-        let msg7 = buildMessageActivityChart(files: result.files, parents: result.parents, window: .days7, dimension: .model)
+        let msgModel7 = buildMessageActivityChart(files: result.files, parents: result.parents, window: .days7, dimension: .model)
+        let msgSource7 = buildMessageActivityChart(files: result.files, parents: result.parents, window: .days7, dimension: .source)
         let o = built.overview
-        print(String(format: "SCAN_MS=%.1f FILES=%d RESCANNED=%d", elapsedMs, result.files.count, result.rescannedCount))
+        print(String(format: "SCAN_MS=%.1f FILES=%d RESCANNED=%d ERR=%@", elapsedMs, result.files.count, result.rescannedCount, result.errorMessage ?? "none"))
         print("OVERVIEW total=\(o.totalTokens) (\(TokenFormat.chineseCompact(o.totalTokens))) calls=\(o.totalCalls) peak=\(o.peakDay):\(o.peakDayTokens) (\(TokenFormat.chineseCompact(o.peakDayTokens)))")
         print("STREAK current=\(o.currentStreakDays) longest=\(o.longestStreakDays) hit=\(TokenFormat.percent(o.cacheHitRate))")
         print("LONGEST_CHAT duration=\(TokenFormat.duration(o.longestActiveSeconds)) title=\(o.longestConversationTitle)")
         print("HEATMAP weeks=\(built.heatmapWeeks.count) weeklyBars=\(built.weeklyBars.count) cumPoints=\(built.cumulativePoints.count)")
-        print("ANALYSIS_7D \(snap7.startDateLabel)-\(snap7.endDateLabel) total=\(snap7.windowTotals.totalTokens)")
+        print("ANALYSIS_7D \(snap7.startDateLabel)-\(snap7.endDateLabel) canPrev=\(snap7.canGoPrev) total=\(snap7.windowTotals.totalTokens)")
         for item in snap7.legend {
             print("  SOURCE \(item.category) \(TokenFormat.sharePercent(item.share)) tokens=\(item.tokens)")
         }
         print("WEEKLY_GROUPS count=\(weeks.count)")
         if let latestWeek = weeks.first {
-            print("  LATEST_WEEK \(latestWeek.rangeLabel) tokens=\(latestWeek.totalTokens) calls=\(latestWeek.totalCalls) tools=\(latestWeek.toolCallCount) msgs=\(latestWeek.userMessages)")
+            print("  LATEST_WEEK \(latestWeek.rangeLabel) tokens=\(latestWeek.totalTokens) calls=\(latestWeek.totalCalls) tools=\(latestWeek.toolCallCount) msgs=\(latestWeek.userMessages) sources=\(latestWeek.sourceItems.count) models=\(latestWeek.modelItems.count)")
         }
         print("TOOL_7D total=\(tool7.totalCount) series=\(tool7.series.map { "\($0.label):\($0.total)" }.joined(separator: ", "))")
-        print("MSG_7D total=\(msg7.totalCount) (\(msg7.subtitleCountText)) series=\(msg7.series.map { "\($0.label):\($0.total)" }.joined(separator: ", "))")
+        let modelSum = msgModel7.series.reduce(0) { $0 + $1.total }
+        let sourceSum = msgSource7.series.reduce(0) { $0 + $1.total }
+        print("MSG_MODEL_7D total=\(msgModel7.totalCount) seriesSum=\(modelSum) (\(msgModel7.subtitleCountText))")
+        print("MSG_SOURCE_7D total=\(msgSource7.totalCount) seriesSum=\(sourceSum) (\(msgSource7.subtitleCountText))")
     }
 
-    private struct ScanResult {
+    private struct ScanResult: Sendable {
         var files: [String: CachedTranscriptEntry]
         var titles: [String: String]
         var parents: [String: String]
         var rescannedCount: Int
+        var errorMessage: String?
     }
 
     private struct OverviewBundle {
@@ -348,7 +378,7 @@ final class TokenStore: ObservableObject {
         var cumulativePoints: [CumulativePoint]
     }
 
-    private static func loadCache() -> [String: CachedTranscriptEntry] {
+    private nonisolated static func loadCache() -> [String: CachedTranscriptEntry] {
         guard let data = try? Data(contentsOf: cacheFileURL),
               let decoded = try? JSONDecoder().decode(TokenCacheFile.self, from: data),
               decoded.version == cacheVersion else {
@@ -357,7 +387,7 @@ final class TokenStore: ObservableObject {
         return decoded.files
     }
 
-    private static func saveCache(_ files: [String: CachedTranscriptEntry]) {
+    private nonisolated static func saveCache(_ files: [String: CachedTranscriptEntry]) {
         try? FileManager.default.createDirectory(at: cacheDirURL, withIntermediateDirectories: true)
         let payload = TokenCacheFile(version: cacheVersion, files: files)
         guard let encoded = try? JSONEncoder().encode(payload) else { return }
@@ -371,46 +401,52 @@ final class TokenStore: ObservableObject {
         }
     }
 
-    private static func performScan(forceFullRescan: Bool) -> ScanResult {
+    private nonisolated static func performScan(forceFullRescan: Bool) -> ScanResult {
         let fm = FileManager.default
+        let codec = DateCodec()
         let previousCache = forceFullRescan ? [:] : loadCache()
         var nextCache: [String: CachedTranscriptEntry] = [:]
         var rescanned = 0
         var didChange = forceFullRescan
+        var errorMessages: [String] = []
 
-        if let convDirs = try? fm.contentsOfDirectory(
-            at: brainDirURL,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        ) {
-            for dirURL in convDirs {
-                let convId = dirURL.lastPathComponent
-                let logURL = dirURL
-                    .appendingPathComponent(".system_generated", isDirectory: true)
-                    .appendingPathComponent("logs", isDirectory: true)
-                    .appendingPathComponent("transcript.jsonl")
+        if fm.fileExists(atPath: brainDirURL.path) {
+            do {
+                let convDirs = try fm.contentsOfDirectory(
+                    at: brainDirURL,
+                    includingPropertiesForKeys: [.isDirectoryKey],
+                    options: [.skipsHiddenFiles]
+                )
+                for dirURL in convDirs {
+                    let convId = dirURL.lastPathComponent
+                    let logURL = dirURL
+                        .appendingPathComponent(".system_generated", isDirectory: true)
+                        .appendingPathComponent("logs", isDirectory: true)
+                        .appendingPathComponent("transcript.jsonl")
 
-                guard let attrs = try? fm.attributesOfItem(atPath: logURL.path) else {
-                    continue
+                    guard let attrs = try? fm.attributesOfItem(atPath: logURL.path) else {
+                        continue
+                    }
+                    let fileSize = (attrs[.size] as? NSNumber)?.uint64Value ?? 0
+                    let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+
+                    if let cached = previousCache[convId],
+                       cached.fileSize == fileSize,
+                       abs(cached.mtime - mtime) < 0.001 {
+                        nextCache[convId] = cached
+                    } else {
+                        let byDay = parseTranscriptFile(atPath: logURL.path, codec: codec)
+                        nextCache[convId] = CachedTranscriptEntry(
+                            mtime: mtime,
+                            fileSize: fileSize,
+                            byDay: byDay
+                        )
+                        rescanned += 1
+                        didChange = true
+                    }
                 }
-                let fileSize = (attrs[.size] as? NSNumber)?.uint64Value ?? 0
-                let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-
-                if let cached = previousCache[convId],
-                   cached.fileSize == fileSize,
-                   abs(cached.mtime - mtime) < 0.001 {
-                    nextCache[convId] = cached
-                } else {
-                    let parsed = parseTranscriptFile(atPath: logURL.path)
-                    nextCache[convId] = CachedTranscriptEntry(
-                        mtime: mtime,
-                        fileSize: fileSize,
-                        activeSeconds: parsed.activeSeconds,
-                        byDay: parsed.byDay
-                    )
-                    rescanned += 1
-                    didChange = true
-                }
+            } catch {
+                errorMessages.append("读取对话日志目录失败：\(error.localizedDescription)")
             }
         }
 
@@ -421,16 +457,65 @@ final class TokenStore: ObservableObject {
             saveCache(nextCache)
         }
 
-        let (titles, parents) = loadConversationMetadata()
-        return ScanResult(files: nextCache, titles: titles, parents: parents, rescannedCount: rescanned)
+        let metaResult = loadConversationMetadata()
+        if let dbErr = metaResult.error {
+            errorMessages.append(dbErr)
+        }
+        let combinedError = errorMessages.isEmpty ? nil : errorMessages.joined(separator: "；")
+
+        return ScanResult(
+            files: nextCache,
+            titles: metaResult.titles,
+            parents: metaResult.parents,
+            rescannedCount: rescanned,
+            errorMessage: combinedError
+        )
     }
 
-    private static func parseTranscriptFile(atPath path: String) -> (byDay: [String: DayTokenBucket], activeSeconds: Double) {
-        guard let file = fopen(path, "r") else { return ([:], 0) }
+    private nonisolated static func appendActiveInterval(
+        _ interval: ActiveInterval,
+        into list: inout [ActiveInterval]
+    ) {
+        guard interval.end > interval.start else { return }
+        if var last = list.last, interval.start <= last.end {
+            if interval.end > last.end {
+                last.end = interval.end
+                list[list.count - 1] = last
+            }
+            return
+        }
+        list.append(interval)
+    }
+
+    nonisolated static func mergedDuration(of intervals: [ActiveInterval]) -> Double {
+        guard !intervals.isEmpty else { return 0 }
+        let sorted = intervals.sorted {
+            if $0.start != $1.start { return $0.start < $1.start }
+            return $0.end < $1.end
+        }
+        var total: Double = 0
+        var curStart = sorted[0].start
+        var curEnd = sorted[0].end
+        for iv in sorted.dropFirst() {
+            if iv.start <= curEnd {
+                if iv.end > curEnd {
+                    curEnd = iv.end
+                }
+            } else {
+                total += max(0, curEnd - curStart)
+                curStart = iv.start
+                curEnd = iv.end
+            }
+        }
+        total += max(0, curEnd - curStart)
+        return total
+    }
+
+    private nonisolated static func parseTranscriptFile(atPath path: String, codec: DateCodec) -> [String: DayTokenBucket] {
+        guard let file = fopen(path, "r") else { return [:] }
         defer { fclose(file) }
 
         var byDay: [String: DayTokenBucket] = [:]
-        var activeSeconds: Double = 0
         var lastEventDate: Date? = nil
         var linePtr: UnsafeMutablePointer<CChar>? = nil
         var capacity: Int = 0
@@ -461,13 +546,17 @@ final class TokenStore: ObservableObject {
             }
 
             let dayKey: String
-            if let ts = obj["created_at"] as? String, let parsed = parseISODate(ts) {
-                dayKey = dayFormatter.string(from: parsed)
+            var intervalToAdd: ActiveInterval? = nil
+            if let ts = obj["created_at"] as? String, let parsed = codec.parseISODate(ts) {
+                dayKey = codec.dayFormatter.string(from: parsed)
                 if type != "USER_INPUT" {
                     if let prev = lastEventDate {
                         let gap = parsed.timeIntervalSince(prev)
                         if gap > 0 && gap <= maxActiveGapSeconds {
-                            activeSeconds += gap
+                            intervalToAdd = ActiveInterval(
+                                start: prev.timeIntervalSince1970,
+                                end: parsed.timeIntervalSince1970
+                            )
                         }
                     }
                     if lastEventDate == nil || parsed > lastEventDate! {
@@ -479,6 +568,10 @@ final class TokenStore: ObservableObject {
             }
 
             var bucket = byDay[dayKey] ?? DayTokenBucket()
+
+            if let iv = intervalToAdd {
+                appendActiveInterval(iv, into: &bucket.activeIntervals)
+            }
 
             if type == "USER_INPUT" {
                 bucket.userMessages += 1
@@ -517,26 +610,19 @@ final class TokenStore: ObservableObject {
             byDay[dayKey] = bucket
         }
 
-        return (byDay, activeSeconds)
+        return byDay
     }
 
-    private static func int64Value(_ raw: Any?) -> Int64 {
+    private nonisolated static func int64Value(_ raw: Any?) -> Int64 {
         if let n = raw as? NSNumber { return n.int64Value }
         if let i = raw as? Int64 { return i }
         if let i = raw as? Int { return Int64(i) }
         return 0
     }
 
-    private static func parseISODate(_ value: String) -> Date? {
-        if let d = isoWithFrac.date(from: value) {
-            return d
-        }
-        return isoBasic.date(from: value)
-    }
-
-    private static func loadConversationMetadata() -> ([String: String], [String: String]) {
+    private nonisolated static func loadConversationMetadata() -> (titles: [String: String], parents: [String: String], error: String?) {
         guard FileManager.default.fileExists(atPath: summaryDBURL.path) else {
-            return ([:], [:])
+            return ([:], [:], nil)
         }
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
@@ -548,21 +634,26 @@ final class TokenStore: ObservableObject {
             "SELECT conversation_id, title, parent_conversation_id FROM conversation_summaries;"
         ]
         let pipe = Pipe()
+        let errPipe = Pipe()
         proc.standardOutput = pipe
-        proc.standardError = Pipe()
+        proc.standardError = errPipe
 
         do {
             try proc.run()
         } catch {
-            return ([:], [:])
+            return ([:], [:], "无法读取会话标题库（\(error.localizedDescription)），已回退显示会话 ID")
         }
 
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         proc.waitUntilExit()
-        guard proc.terminationStatus == 0,
-              !data.isEmpty,
-              let rows = try? JSONDecoder().decode([ConversationMeta].self, from: data) else {
-            return ([:], [:])
+        guard proc.terminationStatus == 0 else {
+            return ([:], [:], "会话标题库查询返回异常（exit \(proc.terminationStatus)），已回退显示会话 ID")
+        }
+        guard !data.isEmpty else {
+            return ([:], [:], nil)
+        }
+        guard let rows = try? JSONDecoder().decode([ConversationMeta].self, from: data) else {
+            return ([:], [:], "会话标题库解析失败，已回退显示会话 ID")
         }
 
         var titles: [String: String] = [:]
@@ -575,10 +666,10 @@ final class TokenStore: ObservableObject {
                 parents[row.conversation_id] = p
             }
         }
-        return (titles, parents)
+        return (titles, parents, nil)
     }
 
-    private static func resolveRootConversationID(for convId: String, parents: [String: String]) -> String {
+    private nonisolated static func resolveRootConversationID(for convId: String, parents: [String: String]) -> String {
         var current = convId
         var visited = Set<String>([current])
         while let parent = parents[current], !parent.isEmpty, visited.insert(parent).inserted {
@@ -587,22 +678,25 @@ final class TokenStore: ObservableObject {
         return current
     }
 
-    private static func buildOverviewBundle(
+    private nonisolated static func buildOverviewBundle(
         files: [String: CachedTranscriptEntry],
         titles: [String: String],
         parents: [String: String]
     ) -> OverviewBundle {
+        let codec = DateCodec()
         var overall = TokenTotals()
         var byDay: [String: TokenTotals] = [:]
         var byModel: [String: TokenTotals] = [:]
-        var activeByRoot: [String: Double] = [:]
+        var intervalsByRoot: [String: [ActiveInterval]] = [:]
 
         for (convId, entry) in files {
             let rootId = resolveRootConversationID(for: convId, parents: parents)
-            activeByRoot[rootId, default: 0] += entry.activeSeconds
 
             for (day, bucket) in entry.byDay {
                 overall.add(bucket.totals)
+                if !bucket.activeIntervals.isEmpty {
+                    intervalsByRoot[rootId, default: []].append(contentsOf: bucket.activeIntervals)
+                }
                 if day != "unknown" {
                     var dt = byDay[day] ?? TokenTotals()
                     dt.add(bucket.totals)
@@ -624,19 +718,22 @@ final class TokenStore: ObservableObject {
             peakDay = day
         }
 
-        // Longest active chat
+        // Longest active chat (merged non-overlapping intervals per root conversation)
         var longestId = ""
         var longestSecs: Double = 0
-        for (rootId, secs) in activeByRoot where secs > longestSecs {
-            longestSecs = secs
-            longestId = rootId
+        for (rootId, intervals) in intervalsByRoot {
+            let secs = mergedDuration(of: intervals)
+            if secs > longestSecs {
+                longestSecs = secs
+                longestId = rootId
+            }
         }
         let longestTitle = longestId.isEmpty ? "" : (titles[longestId] ?? String(longestId.prefix(8)))
 
         // Streaks
-        let cal = gregorianCalendar
+        let cal = codec.calendar
         let activeDayKeys = Set(byDay.filter { $0.value.totalTokens > 0 }.keys)
-        let sortedActiveDates = activeDayKeys.compactMap { dayFormatter.date(from: $0) }.sorted()
+        let sortedActiveDates = activeDayKeys.compactMap { codec.dayFormatter.date(from: $0) }.sorted()
 
         var longestStreak = 0
         var run = 0
@@ -656,12 +753,12 @@ final class TokenStore: ObservableObject {
         var currentStreak = 0
         let today = cal.startOfDay(for: Date())
         var cursor = today
-        if !activeDayKeys.contains(dayFormatter.string(from: cursor)) {
+        if !activeDayKeys.contains(codec.dayFormatter.string(from: cursor)) {
             if let yesterday = cal.date(byAdding: .day, value: -1, to: today) {
                 cursor = yesterday
             }
         }
-        while activeDayKeys.contains(dayFormatter.string(from: cursor)) {
+        while activeDayKeys.contains(codec.dayFormatter.string(from: cursor)) {
             currentStreak += 1
             guard let prev = cal.date(byAdding: .day, value: -1, to: cursor) else { break }
             cursor = prev
@@ -708,7 +805,7 @@ final class TokenStore: ObservableObject {
                     cells.append(nil)
                     continue
                 }
-                let dayKey = dayFormatter.string(from: date)
+                let dayKey = codec.dayFormatter.string(from: date)
                 let tot = byDay[dayKey] ?? TokenTotals()
                 cells.append(HeatmapDayCell(day: dayKey, date: date, totals: tot, level: heatLevel(for: tot.totalTokens)))
 
@@ -735,18 +832,18 @@ final class TokenStore: ObservableObject {
             var wTot = TokenTotals()
             for dayIdx in 0..<7 {
                 if let date = cal.date(byAdding: .day, value: dayIdx, to: weekStart) {
-                    let key = dayFormatter.string(from: date)
+                    let key = codec.dayFormatter.string(from: date)
                     if let dt = byDay[key] {
                         wTot.add(dt)
                     }
                 }
             }
-            let startKey = dayFormatter.string(from: weekStart)
+            let startKey = codec.dayFormatter.string(from: weekStart)
             let label = "\(cal.component(.month, from: weekStart))/\(cal.component(.day, from: weekStart))"
             weeklyBars.append(WeeklyTokenBar(weekStart: startKey, label: label, totals: wTot))
         }
 
-        // Cumulative curve across all recorded days (or last 60 days if huge)
+        // Cumulative curve across all recorded days
         let sortedAllDays = byDay.keys.sorted()
         var running: Int64 = 0
         var cumPoints: [CumulativePoint] = []
@@ -783,13 +880,13 @@ final class TokenStore: ObservableObject {
         )
     }
 
-    private static func percentile(_ sorted: [Int64], p: Double) -> Int64 {
+    private nonisolated static func percentile(_ sorted: [Int64], p: Double) -> Int64 {
         guard !sorted.isEmpty else { return 0 }
         let idx = min(sorted.count - 1, max(0, Int(Double(sorted.count - 1) * p)))
         return sorted[idx]
     }
 
-    private static func buildAnalysisSnapshot(
+    private nonisolated static func buildAnalysisSnapshot(
         files: [String: CachedTranscriptEntry],
         titles: [String: String],
         parents: [String: String],
@@ -797,7 +894,8 @@ final class TokenStore: ObservableObject {
         offset: Int,
         dimension: TokenAnalysisDimension
     ) -> TokenAnalysisSnapshot {
-        let cal = gregorianCalendar
+        let codec = DateCodec()
+        let cal = codec.calendar
         let today = cal.startOfDay(for: Date())
         let daysCount = window.rawValue
         guard let endDate = cal.date(byAdding: .day, value: -(offset * daysCount), to: today),
@@ -810,28 +908,38 @@ final class TokenStore: ObservableObject {
         for i in 0..<daysCount {
             if let d = cal.date(byAdding: .day, value: i, to: startDate) {
                 dayDates.append(d)
-                dayKeys.append(dayFormatter.string(from: d))
+                dayKeys.append(codec.dayFormatter.string(from: d))
             }
         }
         let dayKeySet = Set(dayKeys)
+        let startDayKey = dayKeys.first ?? ""
 
+        var earliestDayKey: String? = nil
         var windowTotals = TokenTotals()
         var dayTotalsMap: [String: TokenTotals] = [:]
         var categoryByDay: [String: [String: Int64]] = [:]
         var categoryTotals: [String: Int64] = [:]
 
         var convTotals: [String: TokenTotals] = [:]
-        var convActive: [String: Double] = [:]
+        var convIntervals: [String: [ActiveInterval]] = [:]
         var convModels: [String: [String: Int64]] = [:]
 
         for (convId, entry) in files {
             let hasParent = !(parents[convId]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
             let rootId = resolveRootConversationID(for: convId, parents: parents)
-            var touchedInWindow = false
 
-            for (day, bucket) in entry.byDay where dayKeySet.contains(day) {
-                touchedInWindow = true
+            for (day, bucket) in entry.byDay {
+                if day != "unknown" && (bucket.totals.totalTokens > 0 || bucket.userMessages > 0) {
+                    if earliestDayKey == nil || day < earliestDayKey! {
+                        earliestDayKey = day
+                    }
+                }
+                guard dayKeySet.contains(day) else { continue }
+
                 windowTotals.add(bucket.totals)
+                if !bucket.activeIntervals.isEmpty {
+                    convIntervals[rootId, default: []].append(contentsOf: bucket.activeIntervals)
+                }
 
                 var dt = dayTotalsMap[day] ?? TokenTotals()
                 dt.add(bucket.totals)
@@ -880,10 +988,6 @@ final class TokenStore: ObservableObject {
                     cm[model, default: 0] += mt.totalTokens
                 }
                 convModels[rootId] = cm
-            }
-
-            if touchedInWindow {
-                convActive[rootId, default: 0] += entry.activeSeconds
             }
         }
 
@@ -952,7 +1056,7 @@ final class TokenStore: ObservableObject {
             }
             return StackedDayColumn(
                 day: key,
-                shortLabel: cnShortDayFormatter.string(from: date),
+                shortLabel: codec.cnShortDayFormatter.string(from: date),
                 totalTokens: dt.totalTokens,
                 totals: dt,
                 segments: segments
@@ -966,20 +1070,29 @@ final class TokenStore: ObservableObject {
                     .sorted { $0.value > $1.value }
                     .prefix(3)
                     .map { ModelSharePair(model: $0.key, tokens: $0.value) }
+                let activeSecs = mergedDuration(of: convIntervals[rootId] ?? [])
                 return ConversationUsageRow(
                     conversationId: rootId,
                     title: title,
                     totals: totals,
                     share: Double(totals.totalTokens) / Double(denom),
-                    activeSeconds: convActive[rootId] ?? 0,
+                    activeSeconds: activeSecs,
                     topModels: topModels
                 )
             }
             .sorted { $0.totals.totalTokens > $1.totals.totalTokens }
 
+        let canGoPrev: Bool
+        if let earliest = earliestDayKey, !startDayKey.isEmpty {
+            canGoPrev = startDayKey > earliest
+        } else {
+            canGoPrev = false
+        }
+
         return TokenAnalysisSnapshot(
-            startDateLabel: slashDayFormatter.string(from: startDate),
-            endDateLabel: slashDayFormatter.string(from: endDate),
+            startDateLabel: codec.slashDayFormatter.string(from: startDate),
+            endDateLabel: codec.slashDayFormatter.string(from: endDate),
+            canGoPrev: canGoPrev,
             canGoNext: offset > 0,
             windowTotals: windowTotals,
             columns: columns,
@@ -988,18 +1101,19 @@ final class TokenStore: ObservableObject {
         )
     }
 
-    private static func aggregateRange(
+    private nonisolated static func aggregateRange(
         files: [String: CachedTranscriptEntry],
         titles: [String: String],
         parents: [String: String],
         range: TokenRange,
         updatedAt: Date?
     ) -> TokenSnapshot {
+        let codec = DateCodec()
         let minDayKey: String?
         if let days = range.dayCount {
-            let todayStart = gregorianCalendar.startOfDay(for: Date())
-            if let startDate = gregorianCalendar.date(byAdding: .day, value: -(days - 1), to: todayStart) {
-                minDayKey = dayFormatter.string(from: startDate)
+            let todayStart = codec.calendar.startOfDay(for: Date())
+            if let startDate = codec.calendar.date(byAdding: .day, value: -(days - 1), to: todayStart) {
+                minDayKey = codec.dayFormatter.string(from: startDate)
             } else {
                 minDayKey = nil
             }
@@ -1087,8 +1201,8 @@ final class TokenStore: ObservableObject {
         )
     }
 
-    private static func makeDayWindow(daysCount: Int, offset: Int = 0) -> (keys: [String], labels: [String]) {
-        let cal = gregorianCalendar
+    private nonisolated static func makeDayWindow(daysCount: Int, offset: Int = 0, codec: DateCodec) -> (keys: [String], labels: [String]) {
+        let cal = codec.calendar
         let today = cal.startOfDay(for: Date())
         guard let endDate = cal.date(byAdding: .day, value: -(offset * daysCount), to: today),
               let startDate = cal.date(byAdding: .day, value: -(daysCount - 1), to: endDate) else {
@@ -1098,18 +1212,19 @@ final class TokenStore: ObservableObject {
         var labels: [String] = []
         for i in 0..<daysCount {
             if let d = cal.date(byAdding: .day, value: i, to: startDate) {
-                keys.append(dayFormatter.string(from: d))
-                labels.append(cnShortDayFormatter.string(from: d))
+                keys.append(codec.dayFormatter.string(from: d))
+                labels.append(codec.cnShortDayFormatter.string(from: d))
             }
         }
         return (keys, labels)
     }
 
-    private static func buildWeeklyGroups(
+    private nonisolated static func buildWeeklyGroups(
         files: [String: CachedTranscriptEntry],
         parents: [String: String]
     ) -> [WeeklyUsageGroup] {
-        let cal = gregorianCalendar
+        let codec = DateCodec()
+        let cal = codec.calendar
         let today = cal.startOfDay(for: Date())
         guard let currentWeekStart = cal.dateInterval(of: .weekOfYear, for: today)?.start else {
             return []
@@ -1124,7 +1239,7 @@ final class TokenStore: ObservableObject {
             var weekKeys = Set<String>()
             for d in 0..<7 {
                 if let date = cal.date(byAdding: .day, value: d, to: weekStart) {
-                    weekKeys.insert(dayFormatter.string(from: date))
+                    weekKeys.insert(codec.dayFormatter.string(from: date))
                 }
             }
 
@@ -1168,19 +1283,19 @@ final class TokenStore: ObservableObject {
             let rangeLabel = "\(startStr) – \(endStr)"
 
             let cutoffLabel: String
-            if let d = dayFormatter.date(from: maxDayInWeek) {
-                cutoffLabel = "截至 \(cnShortDayFormatter.string(from: d))"
+            if let d = codec.dayFormatter.date(from: maxDayInWeek) {
+                cutoffLabel = "截至 \(codec.cnShortDayFormatter.string(from: d))"
             } else {
                 cutoffLabel = "该周期"
             }
             let subtitle = "\(cutoffLabel) · \(TokenFormat.exactInt(totalCalls)) 次调用 · \(TokenFormat.exactInt(toolCount)) 次工具 · \(TokenFormat.exactInt(userMsgs)) 条提问"
 
             let denom = max(Int64(1), totalTokens)
-            var items: [WeeklyBreakdownItem] = []
+            var sourceItems: [WeeklyBreakdownItem] = []
             for src in ["聊天", "子智能体", "上下文压缩"] {
                 let val = bySource[src] ?? 0
                 if val > 0 {
-                    items.append(WeeklyBreakdownItem(
+                    sourceItems.append(WeeklyBreakdownItem(
                         id: "src-\(src)",
                         label: src,
                         share: Double(val) / Double(denom),
@@ -1189,35 +1304,41 @@ final class TokenStore: ObservableObject {
                     ))
                 }
             }
-            for (model, val) in byModel.sorted(by: { $0.value > $1.value }).prefix(4) where val > 0 {
-                items.append(WeeklyBreakdownItem(
-                    id: "model-\(model)",
-                    label: model,
-                    share: Double(val) / Double(denom),
-                    tokens: val,
-                    extraText: nil
-                ))
-            }
+            let modelItems: [WeeklyBreakdownItem] = byModel
+                .sorted { $0.value > $1.value }
+                .prefix(4)
+                .filter { $0.value > 0 }
+                .map { model, val in
+                    WeeklyBreakdownItem(
+                        id: "model-\(model)",
+                        label: model,
+                        share: Double(val) / Double(denom),
+                        tokens: val,
+                        extraText: nil
+                    )
+                }
 
             groups.append(WeeklyUsageGroup(
-                id: dayFormatter.string(from: weekStart),
+                id: codec.dayFormatter.string(from: weekStart),
                 rangeLabel: rangeLabel,
                 subtitle: subtitle,
                 totalTokens: totalTokens,
                 totalCalls: totalCalls,
                 userMessages: userMsgs,
                 toolCallCount: toolCount,
-                items: items
+                sourceItems: sourceItems,
+                modelItems: modelItems
             ))
         }
         return groups
     }
 
-    private static func buildToolActivityChart(
+    private nonisolated static func buildToolActivityChart(
         files: [String: CachedTranscriptEntry],
         window: TokenAnalysisWindow
     ) -> MultiLineChartSnapshot {
-        let (keys, labels) = makeDayWindow(daysCount: window.rawValue)
+        let codec = DateCodec()
+        let (keys, labels) = makeDayWindow(daysCount: window.rawValue, codec: codec)
         let keySet = Set(keys)
 
         var toolTotals: [String: Int] = [:]
@@ -1276,6 +1397,7 @@ final class TokenStore: ObservableObject {
 
         return MultiLineChartSnapshot(
             totalCount: grandTotal,
+            metricTitle: "工具调用",
             subtitleCountText: "工具调用 \(TokenFormat.exactInt(grandTotal)) 次",
             dayKeys: keys,
             dayLabels: labels,
@@ -1283,13 +1405,14 @@ final class TokenStore: ObservableObject {
         )
     }
 
-    private static func buildMessageActivityChart(
+    private nonisolated static func buildMessageActivityChart(
         files: [String: CachedTranscriptEntry],
         parents: [String: String],
         window: TokenAnalysisWindow,
         dimension: MessageChartDimension
     ) -> MultiLineChartSnapshot {
-        let (keys, labels) = makeDayWindow(daysCount: window.rawValue)
+        let codec = DateCodec()
+        let (keys, labels) = makeDayWindow(daysCount: window.rawValue, codec: codec)
         let keySet = Set(keys)
 
         var dailyUserMsgs: [String: Int] = [:]
@@ -1362,15 +1485,26 @@ final class TokenStore: ObservableObject {
                     ))
                 }
             }
+            return MultiLineChartSnapshot(
+                totalCount: totalModelCalls,
+                metricTitle: "模型调用",
+                subtitleCountText: "另含用户提问 \(TokenFormat.exactInt(totalUserMsgs)) 条",
+                dayKeys: keys,
+                dayLabels: labels,
+                series: series
+            )
+
         case .source:
             let userVals = keys.map { dailyUserMsgs[$0] ?? 0 }
-            series.append(LineChartSeries(
-                id: "用户提问",
-                label: "用户提问",
-                colorIndex: 0,
-                values: userVals,
-                total: totalUserMsgs
-            ))
+            if totalUserMsgs > 0 {
+                series.append(LineChartSeries(
+                    id: "用户提问",
+                    label: "用户提问",
+                    colorIndex: 0,
+                    values: userVals,
+                    total: totalUserMsgs
+                ))
+            }
             for (idx, src) in ["聊天回复", "子智能体", "上下文压缩"].enumerated() {
                 let vals = keys.map { dailyByCat[$0]?[src] ?? 0 }
                 let sum = vals.reduce(0, +)
@@ -1384,15 +1518,15 @@ final class TokenStore: ObservableObject {
                     ))
                 }
             }
+            let grandTotal = totalUserMsgs + totalModelCalls
+            return MultiLineChartSnapshot(
+                totalCount: grandTotal,
+                metricTitle: "消息与调用",
+                subtitleCountText: "用户提问 \(TokenFormat.exactInt(totalUserMsgs)) 条 · 模型调用 \(TokenFormat.exactInt(totalModelCalls)) 次",
+                dayKeys: keys,
+                dayLabels: labels,
+                series: series
+            )
         }
-
-        let grandTotal = totalUserMsgs + totalModelCalls
-        return MultiLineChartSnapshot(
-            totalCount: grandTotal,
-            subtitleCountText: "含用户提问 \(TokenFormat.exactInt(totalUserMsgs)) 条 · 模型调用 \(TokenFormat.exactInt(totalModelCalls)) 次",
-            dayKeys: keys,
-            dayLabels: labels,
-            series: series
-        )
     }
 }
