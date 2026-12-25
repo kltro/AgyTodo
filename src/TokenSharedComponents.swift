@@ -1,6 +1,60 @@
 import AppKit
 import SwiftUI
 
+private struct DockFontScaleKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 1.0
+}
+
+private struct DockFontChoiceKey: EnvironmentKey {
+    static let defaultValue: String = DockFontPreset.system.rawValue
+}
+
+extension EnvironmentValues {
+    var dockFontScale: CGFloat {
+        get { self[DockFontScaleKey.self] }
+        set { self[DockFontScaleKey.self] = newValue }
+    }
+
+    var dockFontChoice: String {
+        get { self[DockFontChoiceKey.self] }
+        set { self[DockFontChoiceKey.self] = newValue }
+    }
+}
+
+struct DockFontModifier: ViewModifier {
+    @Environment(\.dockFontScale) private var scale
+    @Environment(\.dockFontChoice) private var choice
+
+    let size: CGFloat
+    let weight: Font.Weight
+    let role: DockFontRole
+    let maxScale: CGFloat
+
+    func body(content: Content) -> some View {
+        let effectiveScale = min(scale, maxScale)
+        content.font(
+            DockTypography.font(
+                size: size,
+                weight: weight,
+                role: role,
+                scale: effectiveScale,
+                choice: choice
+            )
+        )
+    }
+}
+
+extension View {
+    func dockFont(
+        _ size: CGFloat,
+        weight: Font.Weight = .regular,
+        role: DockFontRole = .text,
+        maxScale: CGFloat = 1.25
+    ) -> some View {
+        modifier(DockFontModifier(size: size, weight: weight, role: role, maxScale: maxScale))
+    }
+}
+
 struct DockCardModifier: ViewModifier {
     let isActive: Bool
     var cornerRadius: CGFloat = 12
@@ -83,7 +137,7 @@ struct DockPillPicker<Option: Identifiable & Hashable>: View {
                     }
                 } label: {
                     Text(label(option))
-                        .font(.system(size: fontSize, weight: selected ? .semibold : .medium))
+                        .dockFont(fontSize, weight: selected ? .semibold : .medium, maxScale: 1.15)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, horizontalPadding)
@@ -173,7 +227,7 @@ struct ExactDetailStrip: View {
                 .foregroundStyle(bold ? .primary : .secondary)
                 .monospacedDigit()
         }
-        .font(.system(size: 10.5, design: .monospaced))
+        .dockFont(10.5, role: .mono)
     }
 }
 
@@ -185,11 +239,11 @@ struct CompactDayDetailStrip: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 Text(label)
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .dockFont(11, weight: .semibold, role: .mono)
                     .foregroundStyle(.primary)
                 Spacer()
                 Text("总 \(TokenFormat.chineseCompact(totals.totalTokens)) · \(TokenFormat.exactInt(totals.calls)) 次")
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .dockFont(11, weight: .semibold, role: .rounded)
                     .monospacedDigit()
                     .foregroundStyle(.primary)
             }
@@ -232,12 +286,12 @@ struct CompactDayDetailStrip: View {
                     .fill(dotColor)
                     .frame(width: 5, height: 5)
                 Text(title)
-                    .font(.system(size: 9.5))
+                    .dockFont(9.5)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Text(value)
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .dockFont(11, weight: .semibold, role: .rounded)
                 .monospacedDigit()
                 .foregroundStyle(.primary.opacity(0.92))
                 .lineLimit(1)
@@ -250,6 +304,7 @@ struct CompactDayDetailStrip: View {
 struct MultiSeriesLineChartView: View {
     let snapshot: MultiLineChartSnapshot
     @Binding var selectedDayKey: String?
+    @Environment(\.dockFontScale) private var fontScale
 
     private var niceMaxY: Int {
         let rawMax = snapshot.series.flatMap(\.values).max() ?? 0
@@ -281,10 +336,13 @@ struct MultiSeriesLineChartView: View {
         let verticalInset: CGFloat = 5
         let plotHeight: CGFloat = 122
 
+        let yAxisWidth = ceil(42 * fontScale)
+        let xAxisLeading = yAxisWidth + 6
+
         VStack(alignment: .leading, spacing: 8) {
             if count == 0 || snapshot.series.isEmpty {
                 Text("当前时间范围内暂无记录")
-                    .font(.system(size: 11.5))
+                    .dockFont(11.5)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 20)
             } else {
@@ -299,12 +357,12 @@ struct MultiSeriesLineChartView: View {
                         Spacer()
                         Text("0")
                     }
-                    .font(.system(size: 9.5, design: .rounded))
+                    .dockFont(9.5, role: .rounded)
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     .foregroundStyle(.secondary)
-                    .frame(width: 42, height: plotHeight, alignment: .trailing)
+                    .frame(width: yAxisWidth, height: plotHeight, alignment: .trailing)
 
                     // 折线绘图区
                     GeometryReader { geo in
@@ -417,9 +475,9 @@ struct MultiSeriesLineChartView: View {
                         Spacer()
                         Text(last)
                     }
-                    .font(.system(size: 10))
+                    .dockFont(10)
                     .foregroundStyle(.secondary)
-                    .padding(.leading, 48)
+                    .padding(.leading, xAxisLeading)
                 }
 
                 if let sel = selectedIndex, sel >= 0, sel < count {
@@ -452,7 +510,7 @@ struct MultiSeriesLineChartView: View {
                             }
                         }
                     }
-                    .font(.system(size: 10, design: .monospaced))
+                    .dockFont(10, role: .mono)
                     .foregroundStyle(.secondary)
                     .padding(7)
                     .background(Color.primary.opacity(0.05))
@@ -461,7 +519,7 @@ struct MultiSeriesLineChartView: View {
 
                 // 底部彩色圆点图例
                 let cols = [
-                    GridItem(.adaptive(minimum: 120), spacing: 8),
+                    GridItem(.adaptive(minimum: max(120, round(120 * fontScale))), spacing: 8),
                 ]
                 LazyVGrid(columns: cols, alignment: .leading, spacing: 5) {
                     ForEach(snapshot.series) { s in
@@ -470,12 +528,12 @@ struct MultiSeriesLineChartView: View {
                                 .fill(ProjectStyle.chartColor(index: s.colorIndex))
                                 .frame(width: 6.5, height: 6.5)
                             Text(TokenFormat.compactModelName(s.label))
-                                .font(.system(size: 10.5))
+                                .dockFont(10.5)
                                 .foregroundStyle(.primary.opacity(0.86))
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                             Text("(\(TokenFormat.exactInt(s.total)))")
-                                .font(.system(size: 9.5, design: .rounded))
+                                .dockFont(9.5, role: .rounded)
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
                         }

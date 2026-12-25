@@ -126,7 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "重置透明度（58% / 100%）", action: #selector(menuResetOpacity), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "重置外观设置（透明度 / 字号 / 字体）", action: #selector(menuResetOpacity), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "打开数据目录 (~/.gemini/todo)", action: #selector(menuOpenDataDir), keyEquivalent: ""))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "退出 AgyDock", action: #selector(menuQuit), keyEquivalent: "q"))
@@ -158,7 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func menuResetOpacity() {
-        store.resetOpacityDefaults()
+        store.resetAppearanceDefaults()
     }
 
     @objc private func menuOpenDataDir() {

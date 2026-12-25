@@ -53,7 +53,7 @@ struct TokenDashboardView: View {
                         }
                     } label: {
                         Text(tab.label)
-                            .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                            .dockFont(11.5, weight: isSelected ? .semibold : .medium, maxScale: 1.15)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 11)
@@ -86,14 +86,14 @@ struct TokenDashboardView: View {
 
             if tokenStore.subTab == .stats, !tokenStore.snapshot.dailyRows.isEmpty {
                 Text("\(tokenStore.snapshot.dailyRows.count) 天有记录")
-                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .dockFont(10.5, weight: .medium, role: .rounded, maxScale: 1.12)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             } else if tokenStore.subTab != .stats, tokenStore.overview.totalCalls > 0 {
                 Text("\(TokenFormat.exactInt(tokenStore.overview.totalCalls)) 次调用")
-                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .dockFont(10.5, weight: .medium, role: .rounded, maxScale: 1.12)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -116,7 +116,7 @@ struct TokenDashboardView: View {
                     }
                 } label: {
                     Text(range.label)
-                        .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                        .dockFont(11.5, weight: isSelected ? .semibold : .medium, maxScale: 1.15)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 10)
@@ -146,7 +146,7 @@ struct TokenDashboardView: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.orange)
             Text(message)
-                .font(.system(size: 11))
+                .dockFont(11)
                 .lineLimit(2)
             Spacer(minLength: 4)
             Button {
@@ -173,7 +173,7 @@ struct TokenDashboardView: View {
             ProgressView()
                 .controlSize(.regular)
             Text("正在扫描本地对话 Token 记录…")
-                .font(.system(size: 12))
+                .dockFont(12)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
@@ -186,11 +186,11 @@ struct TokenDashboardView: View {
                 .font(.system(size: 28))
                 .foregroundStyle(.tertiary)
             Text("暂未检测到本地 Token 记录")
-                .font(.system(size: 12.5))
+                .dockFont(12.5)
                 .foregroundStyle(.secondary)
             if let err = tokenStore.lastError, !err.isEmpty {
                 Text(err)
-                    .font(.system(size: 11))
+                    .dockFont(11)
                     .foregroundStyle(.orange)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
@@ -206,11 +206,11 @@ struct TokenDashboardView: View {
         HStack(spacing: 8) {
             if tokenStore.isScanning {
                 Text("正在增量扫描…")
-                    .font(.system(size: 10.5))
+                    .dockFont(10.5)
                     .foregroundStyle(.secondary)
             } else {
                 Text("本地 \(tokenStore.overview.totalConversations) 会话 · \(tokenStore.lastUpdatedText)")
-                    .font(.system(size: 10.5))
+                    .dockFont(10.5)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -223,7 +223,7 @@ struct TokenDashboardView: View {
                 todoStore.copyTextToClipboard(text, banner: "已复制 Token 使用统计汇总")
             } label: {
                 Label("复制汇总", systemImage: "doc.on.doc")
-                    .font(.system(size: 10.5, weight: .medium))
+                    .dockFont(10.5, weight: .medium, maxScale: 1.12)
             }
             .buttonStyle(.bordered)
             .controlSize(.mini)

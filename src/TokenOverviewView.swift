@@ -3,6 +3,7 @@ import SwiftUI
 struct TokenOverviewView: View {
     @ObservedObject var tokenStore: TokenStore
     @ObservedObject var todoStore: TodoStore
+    @Environment(\.dockFontScale) private var fontScale
 
     @State private var selectedHeatmapDayKey: String? = nil
     @State private var heatmapAnchorIndex: Int = 51
@@ -98,13 +99,13 @@ struct TokenOverviewView: View {
     private func heroMetricCell(value: String, label: String, tooltip: String) -> some View {
         VStack(spacing: 3) {
             Text(value)
-                .font(.system(size: 15.5, weight: .semibold, design: .rounded))
+                .dockFont(15.5, weight: .semibold, role: .rounded)
                 .monospacedDigit()
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Text(label)
-                .font(.system(size: 10.5))
+                .dockFont(10.5)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
@@ -117,7 +118,7 @@ struct TokenOverviewView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Token 活动")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .dockFont(12.5, weight: .semibold)
                 Spacer()
                 DockPillPicker(
                     options: TokenActivityViewMode.allCases,
@@ -171,9 +172,9 @@ struct TokenOverviewView: View {
                                 }
                             }()
                             Text(label)
-                                .font(.system(size: 8.5))
+                                .dockFont(8.5, maxScale: 1.15)
                                 .foregroundStyle(.secondary.opacity(0.85))
-                                .frame(width: 12, height: 11, alignment: .center)
+                                .frame(width: ceil(12 * min(fontScale, 1.15)), height: 11, alignment: .center)
                         }
                     }
                     .padding(.top, 2)
@@ -212,7 +213,7 @@ struct TokenOverviewView: View {
                                         Group {
                                             if let label = week.monthLabel {
                                                 Text(label)
-                                                    .font(.system(size: 9.5))
+                                                    .dockFont(9.5, maxScale: 1.15)
                                                     .foregroundStyle(.secondary)
                                                     .fixedSize(horizontal: true, vertical: false)
                                             } else {
@@ -250,7 +251,7 @@ struct TokenOverviewView: View {
                             }
                         }
                     }
-                    .frame(height: 118)
+                    .frame(height: max(118, ceil(102 + 16 * fontScale)))
                 }
 
                 HStack(spacing: 6) {
@@ -300,7 +301,7 @@ struct TokenOverviewView: View {
 
                     HStack(spacing: 4) {
                         Text("少")
-                            .font(.system(size: 9.5))
+                            .dockFont(9.5)
                             .foregroundStyle(.secondary)
                         ForEach(0..<5, id: \.self) { lvl in
                             RoundedRectangle(cornerRadius: 2, style: .continuous)
@@ -308,7 +309,7 @@ struct TokenOverviewView: View {
                                 .frame(width: 8, height: 8)
                         }
                         Text("多")
-                            .font(.system(size: 9.5))
+                            .dockFont(9.5)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -324,6 +325,7 @@ struct TokenOverviewView: View {
         let bars = tokenStore.weeklyBars
         let maxVal = max(Int64(1), bars.map(\.totals.totalTokens).max() ?? 1)
         let hasSelection = selectedWeekStart != nil
+        let yAxisWidth = ceil(42 * fontScale)
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 6) {
@@ -334,12 +336,12 @@ struct TokenOverviewView: View {
                     Spacer()
                     Text("0")
                 }
-                .font(.system(size: 9, design: .rounded))
+                .dockFont(9, role: .rounded)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .foregroundStyle(.secondary)
-                .frame(width: 42, height: 102, alignment: .trailing)
+                .frame(width: yAxisWidth, height: 102, alignment: .trailing)
 
                 GeometryReader { geo in
                     let usableHeight = max(20, geo.size.height - 20)
@@ -370,7 +372,7 @@ struct TokenOverviewView: View {
                                         .opacity(hasSelection && !selected && bar.totals.totalTokens > 0 ? 0.52 : 1.0)
                                         .frame(height: h)
                                     Text(bar.label)
-                                        .font(.system(size: 8.5, design: .rounded))
+                                        .dockFont(8.5, role: .rounded, maxScale: 1.15)
                                         .foregroundStyle(selected ? .primary : .secondary)
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.7)
@@ -402,10 +404,13 @@ struct TokenOverviewView: View {
             points.firstIndex(where: { $0.day == key })
         }
 
+        let cumulativeAxisWidth = ceil(44 * fontScale)
+        let cumulativeLeading = cumulativeAxisWidth + 6
+
         return VStack(alignment: .leading, spacing: 6) {
             if count < 2 {
                 Text("累计曲线至少需要 2 天数据")
-                    .font(.system(size: 11.5))
+                    .dockFont(11.5)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 24)
             } else {
@@ -418,12 +423,12 @@ struct TokenOverviewView: View {
                         Spacer()
                         Text("0")
                     }
-                    .font(.system(size: 9, design: .rounded))
+                    .dockFont(9, role: .rounded)
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .foregroundStyle(.secondary)
-                    .frame(width: 44, height: 104, alignment: .trailing)
+                    .frame(width: cumulativeAxisWidth, height: 104, alignment: .trailing)
 
                     GeometryReader { geo in
                         let w = geo.size.width
@@ -516,19 +521,19 @@ struct TokenOverviewView: View {
 
                 HStack {
                     Text(points.first?.shortLabel ?? "")
-                        .font(.system(size: 10, design: .monospaced))
+                        .dockFont(10, role: .mono)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text("累计 \(TokenFormat.chineseCompact(points.last?.cumulativeTokens ?? 0))")
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .dockFont(10.5, weight: .semibold, role: .rounded)
                         .monospacedDigit()
                         .foregroundStyle(Color(red: 0.49, green: 0.75, blue: 1.0))
                     Spacer()
                     Text(points.last?.shortLabel ?? "")
-                        .font(.system(size: 10, design: .monospaced))
+                        .dockFont(10, role: .mono)
                         .foregroundStyle(.secondary)
                 }
-                .padding(.leading, 50)
+                .padding(.leading, cumulativeLeading)
 
                 if let pt = selectedCumulativePoint {
                     HStack {
@@ -540,7 +545,7 @@ struct TokenOverviewView: View {
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
-                    .font(.system(size: 10, design: .monospaced))
+                    .dockFont(10, role: .mono)
                     .padding(7)
                     .background(Color.primary.opacity(0.05))
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
@@ -554,7 +559,7 @@ struct TokenOverviewView: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("热门模型")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .dockFont(12.5, weight: .semibold)
                 Spacer()
                 Button {
                     tokenStore.subTab = .analysis
@@ -564,7 +569,7 @@ struct TokenOverviewView: View {
                         Image(systemName: "arrow.right")
                             .font(.system(size: 9.5, weight: .semibold))
                     }
-                    .font(.system(size: 11))
+                    .dockFont(11)
                     .foregroundStyle(Color.accentColor)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
@@ -588,18 +593,18 @@ struct TokenOverviewView: View {
                                     .fill(color)
                                     .frame(width: 6.5, height: 6.5)
                                 Text(row.model)
-                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                    .dockFont(11, weight: .medium, role: .mono)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                                 Spacer(minLength: 4)
                                 Text(TokenFormat.chineseCompact(row.totals.totalTokens))
-                                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                    .dockFont(10.5, weight: .semibold, role: .rounded)
                                     .monospacedDigit()
                                 Text(TokenFormat.sharePercent(row.share))
-                                    .font(.system(size: 10, design: .rounded))
+                                    .dockFont(10, role: .rounded)
                                     .monospacedDigit()
                                     .foregroundStyle(.secondary)
-                                    .frame(width: 40, alignment: .trailing)
+                                    .frame(width: ceil(40 * fontScale), alignment: .trailing)
                             }
                             GeometryReader { geo in
                                 ZStack(alignment: .leading) {

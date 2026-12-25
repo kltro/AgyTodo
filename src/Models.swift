@@ -575,3 +575,81 @@ enum TokenFormat {
         return raw
     }
 }
+
+enum DockFontRole: Sendable {
+    case text
+    case rounded
+    case mono
+}
+
+enum DockFontPreset: String, CaseIterable, Identifiable, Sendable {
+    case system
+    case rounded
+    case serif
+    case mono
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .system: return "系统"
+        case .rounded: return "圆润"
+        case .serif: return "衬线"
+        case .mono: return "等宽"
+        }
+    }
+}
+
+enum DockTypography {
+    static let customPrefix = "custom:"
+
+    static func customChoiceValue(for family: String) -> String {
+        "\(customPrefix)\(family)"
+    }
+
+    static func customFamilyName(from choice: String) -> String? {
+        guard choice.hasPrefix(customPrefix) else { return nil }
+        let name = String(choice.dropFirst(customPrefix.count))
+        return name.isEmpty ? nil : name
+    }
+
+    static func displayName(for choice: String) -> String {
+        if let family = customFamilyName(from: choice) {
+            return family
+        }
+        if let preset = DockFontPreset(rawValue: choice) {
+            return preset.label
+        }
+        return DockFontPreset.system.label
+    }
+
+    static func font(
+        size: CGFloat,
+        weight: Font.Weight = .regular,
+        role: DockFontRole = .text,
+        scale: CGFloat = 1.0,
+        choice: String = DockFontPreset.system.rawValue
+    ) -> Font {
+        let scaled = (size * scale * 2).rounded() / 2
+        if let family = customFamilyName(from: choice) {
+            return Font.custom(family, fixedSize: scaled).weight(weight)
+        }
+        let preset = DockFontPreset(rawValue: choice) ?? .system
+        let design: Font.Design
+        switch preset {
+        case .system:
+            switch role {
+            case .text: design = .default
+            case .rounded: design = .rounded
+            case .mono: design = .monospaced
+            }
+        case .rounded:
+            design = (role == .mono) ? .monospaced : .rounded
+        case .serif:
+            design = (role == .mono) ? .monospaced : .serif
+        case .mono:
+            design = .monospaced
+        }
+        return .system(size: scaled, weight: weight, design: design)
+    }
+}

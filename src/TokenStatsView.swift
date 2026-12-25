@@ -3,6 +3,7 @@ import SwiftUI
 struct TokenStatsView: View {
     @ObservedObject var tokenStore: TokenStore
     @ObservedObject var todoStore: TodoStore
+    @Environment(\.dockFontScale) private var fontScale
 
     @State private var expandedStatsDay: String? = nil
     @State private var expandedStatsModel: String? = nil
@@ -21,13 +22,13 @@ struct TokenStatsView: View {
                         .font(.system(size: 28))
                         .foregroundStyle(.tertiary)
                     Text("当前时间范围内暂无 Token 记录")
-                        .font(.system(size: 12.5))
+                        .dockFont(12.5)
                         .foregroundStyle(.secondary)
                     if tokenStore.selectedRange != .all {
                         Button("查看全部历史") {
                             tokenStore.selectedRange = .all
                         }
-                        .font(.system(size: 11.5))
+                        .dockFont(11.5)
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                     }
@@ -94,18 +95,18 @@ struct TokenStatsView: View {
                     .fill(accent)
                     .frame(width: 6, height: 6)
                 Text(title)
-                    .font(.system(size: 11, weight: .medium))
+                    .dockFont(11, weight: .medium)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Text(value)
-                .font(.system(size: 18, weight: .bold, design: .rounded))
+                .dockFont(18, weight: .bold, role: .rounded)
                 .monospacedDigit()
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
             Text(subtitle)
-                .font(.system(size: 10.5))
+                .dockFont(10.5)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -138,7 +139,7 @@ struct TokenStatsView: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("每日趋势")
-                    .font(.system(size: 12, weight: .semibold))
+                    .dockFont(12, weight: .semibold)
                 Spacer()
                 DockPillPicker(
                     options: TokenMetricMode.allCases,
@@ -152,7 +153,7 @@ struct TokenStatsView: View {
 
             if rows.isEmpty {
                 Text("暂无分日数据")
-                    .font(.system(size: 11.5))
+                    .dockFont(11.5)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 6)
             } else {
@@ -170,9 +171,9 @@ struct TokenStatsView: View {
                             } label: {
                                 HStack(spacing: 8) {
                                     Text(row.shortLabel)
-                                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                        .dockFont(11, weight: .medium, role: .mono)
                                         .foregroundStyle(.secondary)
-                                        .frame(width: 38, alignment: .leading)
+                                        .frame(width: ceil(38 * fontScale), alignment: .leading)
 
                                     GeometryReader { geo in
                                         ZStack(alignment: .leading) {
@@ -190,16 +191,16 @@ struct TokenStatsView: View {
                                     .frame(height: 8)
 
                                     Text(TokenFormat.chineseCompact(val))
-                                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                        .dockFont(11, weight: .semibold, role: .rounded)
                                         .monospacedDigit()
                                         .lineLimit(1)
-                                        .frame(width: 58, alignment: .trailing)
+                                        .frame(width: ceil(58 * fontScale), alignment: .trailing)
 
                                     Text("\(TokenFormat.exactInt(row.totals.calls))次")
-                                        .font(.system(size: 10, design: .rounded))
+                                        .dockFont(10, role: .rounded)
                                         .monospacedDigit()
                                         .foregroundStyle(.secondary)
-                                        .frame(width: 46, alignment: .trailing)
+                                        .frame(width: ceil(46 * fontScale), alignment: .trailing)
                                 }
                                 .padding(.horizontal, 4)
                                 .padding(.vertical, 3)
@@ -226,9 +227,10 @@ struct TokenStatsView: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("模型分布")
-                    .font(.system(size: 12, weight: .semibold))
+                    .dockFont(12, weight: .semibold)
                 Text("(\(allModels.count))")
-                    .font(.system(size: 11))
+                    .dockFont(11)
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
                 Spacer()
                 if allModels.count > 6 {
@@ -238,7 +240,7 @@ struct TokenStatsView: View {
                         }
                     } label: {
                         Text(showAllStatsModels ? "收起" : "展开全部")
-                            .font(.system(size: 10.5))
+                            .dockFont(10.5)
                             .foregroundStyle(Color.accentColor)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 3)
@@ -265,18 +267,18 @@ struct TokenStatsView: View {
                                         .fill(color)
                                         .frame(width: 6.5, height: 6.5)
                                     Text(row.model)
-                                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                        .dockFont(11, weight: .medium, role: .mono)
                                         .lineLimit(1)
                                         .truncationMode(.middle)
                                     Spacer(minLength: 4)
                                     Text(TokenFormat.chineseCompact(row.totals.totalTokens))
-                                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                        .dockFont(10.5, weight: .semibold, role: .rounded)
                                         .monospacedDigit()
                                     Text(TokenFormat.percent(row.share))
-                                        .font(.system(size: 10, design: .rounded))
+                                        .dockFont(10, role: .rounded)
                                         .monospacedDigit()
                                         .foregroundStyle(.secondary)
-                                        .frame(width: 40, alignment: .trailing)
+                                        .frame(width: ceil(40 * fontScale), alignment: .trailing)
                                 }
 
                                 GeometryReader { geo in
@@ -313,42 +315,43 @@ struct TokenStatsView: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("消耗最高对话")
-                    .font(.system(size: 12, weight: .semibold))
+                    .dockFont(12, weight: .semibold)
                 Text("Top \(items.count)")
-                    .font(.system(size: 10.5, weight: .medium))
+                    .dockFont(10.5, weight: .medium)
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
                 Spacer()
             }
 
             if items.isEmpty {
                 Text("暂无对话统计")
-                    .font(.system(size: 11.5))
+                    .dockFont(11.5)
                     .foregroundStyle(.secondary)
             } else {
                 VStack(spacing: 4) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { idx, row in
                         HStack(spacing: 7) {
                             Text("\(idx + 1)")
-                                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                .dockFont(10.5, weight: .semibold, role: .rounded)
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
-                                .frame(width: 14, alignment: .center)
+                                .frame(width: ceil(14 * fontScale), alignment: .center)
 
                             VStack(alignment: .leading, spacing: 1.5) {
                                 Text(row.title)
-                                    .font(.system(size: 11.5, weight: .medium))
+                                    .dockFont(11.5, weight: .medium)
                                     .lineLimit(1)
                                 HStack(spacing: 6) {
                                     Text(TokenFormat.chineseCompact(row.totals.totalTokens))
-                                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                        .dockFont(10.5, weight: .semibold, role: .rounded)
                                         .monospacedDigit()
                                         .foregroundStyle(Color.accentColor)
                                     Text("净 \(TokenFormat.chineseCompact(row.totals.netTokens))")
-                                        .font(.system(size: 10))
+                                        .dockFont(10)
                                         .monospacedDigit()
                                         .foregroundStyle(.secondary)
                                     Text("\(TokenFormat.exactInt(row.totals.calls)) 次")
-                                        .font(.system(size: 10))
+                                        .dockFont(10)
                                         .monospacedDigit()
                                         .foregroundStyle(.secondary)
                                 }

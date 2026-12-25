@@ -10,6 +10,33 @@ final class TodoStore: ObservableObject {
     static let modeDefaultsKey = "AgyTodoWindowMode"
     static let desktopIdleOpacityKey = "AgyTodoDesktopIdleOpacity"
     static let activeOpacityKey = "AgyTodoActiveOpacity"
+    static let fontScaleKey = "AgyDockFontScale"
+    static let fontChoiceKey = "AgyDockFontChoice"
+
+    static let installedFontFamilies: [String] = {
+        NSFontManager.shared.availableFontFamilies.sorted {
+            $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
+        }
+    }()
+
+    static let preferredFontFamilies: [String] = {
+        let candidates = [
+            "PingFang SC",
+            "Hiragino Sans GB",
+            "Songti SC",
+            "Kaiti SC",
+            "Heiti SC",
+            "SF Pro Text",
+            "SF Mono",
+            "Menlo",
+            "Monaco",
+            "Helvetica Neue",
+            "Avenir Next",
+            "Georgia",
+        ]
+        let installed = Set(installedFontFamilies)
+        return candidates.filter { installed.contains($0) }
+    }()
 
     @Published var items: [TodoItem] = [] {
         didSet {
@@ -54,6 +81,15 @@ final class TodoStore: ObservableObject {
             onOpacityChanged?()
         }
     }
+    @Published var fontScale: Double {
+        didSet {
+            let clamped = min(1.25, max(0.85, (fontScale * 20).rounded() / 20))
+            if abs(clamped - fontScale) > 0.0001 {
+                fontScale = clamped
+            }
+        }
+    }
+    @Published var fontChoice: String
     @Published var activeSection: DockSection = .todo
     @Published var isVisuallyActive: Bool = false
 
@@ -88,6 +124,23 @@ final class TodoStore: ObservableObject {
         } else {
             activeOpacity = 1.0
         }
+        if defaults.object(forKey: Self.fontScaleKey) != nil {
+            fontScale = min(1.25, max(0.85, defaults.double(forKey: Self.fontScaleKey)))
+        } else {
+            fontScale = 1.0
+        }
+        if let savedChoice = defaults.string(forKey: Self.fontChoiceKey), !savedChoice.isEmpty {
+            if let family = DockTypography.customFamilyName(from: savedChoice),
+               !Self.installedFontFamilies.contains(family) {
+                fontChoice = DockFontPreset.system.rawValue
+            } else if DockTypography.customFamilyName(from: savedChoice) != nil || DockFontPreset(rawValue: savedChoice) != nil {
+                fontChoice = savedChoice
+            } else {
+                fontChoice = DockFontPreset.system.rawValue
+            }
+        } else {
+            fontChoice = DockFontPreset.system.rawValue
+        }
         ensureStorageDirectory()
         reloadFromDisk()
         startDirectoryWatcher()
@@ -99,11 +152,27 @@ final class TodoStore: ObservableObject {
         defaults.set(activeOpacity, forKey: Self.activeOpacityKey)
     }
 
+    func commitAppearanceSettings() {
+        commitOpacitySettings()
+        let defaults = UserDefaults.standard
+        defaults.set(fontScale, forKey: Self.fontScaleKey)
+        defaults.set(fontChoice, forKey: Self.fontChoiceKey)
+    }
+
     func resetOpacityDefaults() {
         previewOpacity = nil
         desktopIdleOpacity = 0.58
         activeOpacity = 1.0
         commitOpacitySettings()
+    }
+
+    func resetAppearanceDefaults() {
+        previewOpacity = nil
+        desktopIdleOpacity = 0.58
+        activeOpacity = 1.0
+        fontScale = 1.0
+        fontChoice = DockFontPreset.system.rawValue
+        commitAppearanceSettings()
     }
 
     deinit {

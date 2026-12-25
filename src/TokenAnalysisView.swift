@@ -3,6 +3,7 @@ import SwiftUI
 struct TokenAnalysisView: View {
     @ObservedObject var tokenStore: TokenStore
     @ObservedObject var todoStore: TodoStore
+    @Environment(\.dockFontScale) private var fontScale
 
     @State private var selectedAnalysisDayKey: String? = nil
     @State private var expandedConvID: String? = nil
@@ -36,9 +37,9 @@ struct TokenAnalysisView: View {
         return VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("用量历史记录")
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .dockFont(13.5, weight: .semibold)
                 Text("查看本地 Antigravity 的 Token 用量与构成")
-                    .font(.system(size: 10.5))
+                    .dockFont(10.5)
                     .foregroundStyle(.secondary)
             }
 
@@ -78,7 +79,7 @@ struct TokenAnalysisView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text(tokenStore.analysisDimension.label)
-                            .font(.system(size: 11, weight: .medium))
+                            .dockFont(11, weight: .medium, maxScale: 1.15)
                         Image(systemName: "chevron.down")
                             .font(.system(size: 9, weight: .semibold))
                     }
@@ -97,7 +98,7 @@ struct TokenAnalysisView: View {
             // 控制栏 2：日期范围 + 左右翻页
             HStack {
                 Text("\(snap.startDateLabel) – \(snap.endDateLabel)")
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .dockFont(11, weight: .medium, role: .mono)
                     .foregroundStyle(.primary.opacity(0.88))
 
                 Spacer()
@@ -138,6 +139,7 @@ struct TokenAnalysisView: View {
             }
 
             // 堆叠柱状图
+            let yAxisWidth = ceil(42 * fontScale)
             VStack(spacing: 6) {
                 HStack(alignment: .top, spacing: 6) {
                     VStack(alignment: .trailing) {
@@ -147,12 +149,12 @@ struct TokenAnalysisView: View {
                         Spacer()
                         Text("0")
                     }
-                    .font(.system(size: 9, design: .rounded))
+                    .dockFont(9, role: .rounded)
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     .foregroundStyle(.secondary)
-                    .frame(width: 42, height: 136, alignment: .trailing)
+                    .frame(width: yAxisWidth, height: 136, alignment: .trailing)
 
                     GeometryReader { geo in
                         let chartH = geo.size.height
@@ -223,9 +225,9 @@ struct TokenAnalysisView: View {
                         Spacer()
                         Text(last.shortLabel)
                     }
-                    .font(.system(size: 10))
+                    .dockFont(10)
                     .foregroundStyle(.secondary)
-                    .padding(.leading, 48)
+                    .padding(.leading, yAxisWidth + 6)
                 }
             }
 
@@ -250,16 +252,16 @@ struct TokenAnalysisView: View {
                                 .frame(width: 3, height: 30)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(displayCategory)
-                                    .font(.system(size: 10.5))
+                                    .dockFont(10.5)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                                     .truncationMode(.tail)
                                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                                     Text(TokenFormat.sharePercent(item.share))
-                                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                                        .dockFont(13.5, weight: .semibold, role: .rounded)
                                         .monospacedDigit()
                                     Text(TokenFormat.chineseCompact(item.tokens))
-                                        .font(.system(size: 10))
+                                        .dockFont(10)
                                         .monospacedDigit()
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
@@ -294,15 +296,15 @@ struct TokenAnalysisView: View {
         return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("聊天用量排行")
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .dockFont(13.5, weight: .semibold)
                 Text("比较每个对话在当前区间的 Token 占比")
-                    .font(.system(size: 10.5))
+                    .dockFont(10.5)
                     .foregroundStyle(.secondary)
             }
 
             if displayed.isEmpty {
                 Text("当前时间范围内暂无对话记录")
-                    .font(.system(size: 11.5))
+                    .dockFont(11.5)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 14)
             } else {
@@ -310,12 +312,12 @@ struct TokenAnalysisView: View {
                     Text("聊天")
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text("占比")
-                        .frame(width: 44, alignment: .trailing)
+                        .frame(width: ceil(44 * fontScale), alignment: .trailing)
                     Text("Token")
-                        .frame(width: 56, alignment: .trailing)
+                        .frame(width: ceil(56 * fontScale), alignment: .trailing)
                     Color.clear.frame(width: 24)
                 }
-                .font(.system(size: 10, weight: .medium))
+                .dockFont(10, weight: .medium)
                 .foregroundStyle(.secondary)
                 .padding(.top, 2)
 
@@ -340,7 +342,7 @@ struct TokenAnalysisView: View {
                                                 .foregroundStyle(.secondary)
                                                 .frame(width: 10)
                                             Text(row.title)
-                                                .font(.system(size: 11.5, weight: .medium))
+                                                .dockFont(11.5, weight: .medium)
                                                 .lineLimit(1)
                                         }
 
@@ -371,15 +373,15 @@ struct TokenAnalysisView: View {
                                 .buttonStyle(.plain)
 
                                 Text(TokenFormat.sharePercent(row.share))
-                                    .font(.system(size: 11, design: .rounded))
+                                    .dockFont(11, role: .rounded)
                                     .monospacedDigit()
                                     .foregroundStyle(.secondary)
-                                    .frame(width: 44, alignment: .trailing)
+                                    .frame(width: ceil(44 * fontScale), alignment: .trailing)
 
                                 Text(TokenFormat.chineseCompact(row.totals.totalTokens))
-                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                    .dockFont(11, weight: .semibold, role: .rounded)
                                     .monospacedDigit()
-                                    .frame(width: 56, alignment: .trailing)
+                                    .frame(width: ceil(56 * fontScale), alignment: .trailing)
 
                                 Button {
                                     todoStore.jumpToConversation(
@@ -416,7 +418,7 @@ struct TokenAnalysisView: View {
                         }
                     } label: {
                         Text(showAllConversations ? "收起" : "显示更多（共 \(allRows.count)）")
-                            .font(.system(size: 11, weight: .medium))
+                            .dockFont(11, weight: .medium)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
                             .background(Color.primary.opacity(0.08))
@@ -493,12 +495,12 @@ struct TokenAnalysisView: View {
                                 .fill(c)
                                 .frame(width: 5.5, height: 5.5)
                             Text(TokenFormat.compactModelName(pair.model))
-                                .font(.system(size: 10, design: .monospaced))
+                                .dockFont(10, role: .mono)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                             Spacer(minLength: 2)
                             Text(pct)
-                                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                                .dockFont(9.5, weight: .semibold, role: .rounded)
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
                         }
@@ -531,12 +533,12 @@ struct TokenAnalysisView: View {
                     .fill(dotColor)
                     .frame(width: 5, height: 5)
                 Text(title)
-                    .font(.system(size: 9.5))
+                    .dockFont(9.5)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Text(value)
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .dockFont(11, weight: .semibold, role: .rounded)
                 .monospacedDigit()
                 .foregroundStyle(.primary.opacity(0.92))
                 .lineLimit(1)
@@ -551,7 +553,7 @@ struct TokenAnalysisView: View {
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(tint)
             Text(text)
-                .font(.system(size: 10, weight: .medium, design: .rounded))
+                .dockFont(10, weight: .medium, role: .rounded)
                 .monospacedDigit()
                 .foregroundStyle(.primary.opacity(0.85))
                 .lineLimit(1)
@@ -596,14 +598,14 @@ struct TokenAnalysisView: View {
 
         return VStack(alignment: .leading, spacing: 8) {
             Text("每周用量")
-                .font(.system(size: 13.5, weight: .semibold))
+                .dockFont(13.5, weight: .semibold)
 
             HStack {
                 Text("周期")
                 Spacer()
                 Text("Token 总量")
             }
-            .font(.system(size: 10, weight: .medium))
+            .dockFont(10, weight: .medium)
             .foregroundStyle(.secondary)
             .padding(.top, 2)
 
@@ -626,7 +628,7 @@ struct TokenAnalysisView: View {
                             HStack(spacing: 8) {
                                 HStack(spacing: 4) {
                                     Text(group.rangeLabel)
-                                        .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                                        .dockFont(11.5, weight: .medium, role: .mono)
                                         .foregroundStyle(hasData ? .primary : .secondary)
                                         .lineLimit(1)
                                         .fixedSize(horizontal: true, vertical: false)
@@ -636,7 +638,7 @@ struct TokenAnalysisView: View {
                                             .foregroundStyle(.secondary)
                                     }
                                 }
-                                .frame(width: 118, alignment: .leading)
+                                .frame(width: ceil(118 * fontScale), alignment: .leading)
 
                                 if hasData {
                                     GeometryReader { geo in
@@ -654,14 +656,14 @@ struct TokenAnalysisView: View {
                                     .frame(height: 4.5)
 
                                     Text(TokenFormat.chineseCompact(group.totalTokens))
-                                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                        .dockFont(11.5, weight: .semibold, role: .rounded)
                                         .monospacedDigit()
                                         .foregroundStyle(.primary)
-                                        .frame(width: 58, alignment: .trailing)
+                                        .frame(width: ceil(58 * fontScale), alignment: .trailing)
                                 } else {
                                     Spacer()
                                     Text("暂无数据")
-                                        .font(.system(size: 11))
+                                        .dockFont(11)
                                         .foregroundStyle(.secondary)
                                 }
                             }
@@ -690,7 +692,7 @@ struct TokenAnalysisView: View {
         return VStack(alignment: .leading, spacing: 9) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(cutoffLabel)
-                    .font(.system(size: 10, weight: .medium))
+                    .dockFont(10, weight: .medium)
                     .foregroundStyle(.secondary)
 
                 HStack(spacing: 6) {
@@ -716,7 +718,7 @@ struct TokenAnalysisView: View {
             if !group.sourceItems.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("按来源")
-                        .font(.system(size: 10, weight: .semibold))
+                        .dockFont(10, weight: .semibold)
                         .foregroundStyle(.secondary)
 
                     stackedProportionBar(
@@ -741,7 +743,7 @@ struct TokenAnalysisView: View {
                 Divider().opacity(0.14)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("按模型（Top \(group.modelItems.count)）")
-                        .font(.system(size: 10, weight: .semibold))
+                        .dockFont(10, weight: .semibold)
                         .foregroundStyle(.secondary)
 
                     ForEach(Array(group.modelItems.enumerated()), id: \.element.id) { mIdx, item in
@@ -777,20 +779,20 @@ struct TokenAnalysisView: View {
                     .fill(color)
                     .frame(width: 6, height: 6)
                 Text(displayLabel)
-                    .font(.system(size: 11, weight: .medium, design: isMonospacedLabel ? .monospaced : .default))
+                    .dockFont(11, weight: .medium, role: isMonospacedLabel ? .mono : .text)
                     .foregroundStyle(.primary.opacity(0.90))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 4)
                 Text(TokenFormat.chineseCompact(item.tokens))
-                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                    .dockFont(10.5, weight: .semibold, role: .rounded)
                     .monospacedDigit()
                     .foregroundStyle(.primary.opacity(0.88))
                 Text(TokenFormat.sharePercent(item.share))
-                    .font(.system(size: 10, design: .rounded))
+                    .dockFont(10, role: .rounded)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
-                    .frame(width: 40, alignment: .trailing)
+                    .frame(width: ceil(40 * fontScale), alignment: .trailing)
             }
 
             GeometryReader { geo in
@@ -815,9 +817,9 @@ struct TokenAnalysisView: View {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("工具活动")
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .dockFont(13.5, weight: .semibold)
                     Text("查看一段时间内使用了哪些工具")
-                        .font(.system(size: 10.5))
+                        .dockFont(10.5)
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
@@ -836,10 +838,10 @@ struct TokenAnalysisView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(snap.metricTitle.isEmpty ? "工具调用" : snap.metricTitle)
-                    .font(.system(size: 10.5))
+                    .dockFont(10.5)
                     .foregroundStyle(.secondary)
                 Text(TokenFormat.exactInt(snap.totalCount))
-                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .dockFont(20, weight: .bold, role: .rounded)
                     .monospacedDigit()
                     .foregroundStyle(.primary)
             }
@@ -857,9 +859,9 @@ struct TokenAnalysisView: View {
         return VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("消息")
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .dockFont(13.5, weight: .semibold)
                 Text("跟踪一段时间内发送的提问与模型调用")
-                    .font(.system(size: 10.5))
+                    .dockFont(10.5)
                     .foregroundStyle(.secondary)
             }
 
@@ -893,15 +895,15 @@ struct TokenAnalysisView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(snap.metricTitle.isEmpty ? "消息与调用" : snap.metricTitle)
-                    .font(.system(size: 10.5))
+                    .dockFont(10.5)
                     .foregroundStyle(.secondary)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(TokenFormat.exactInt(snap.totalCount))
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                        .dockFont(20, weight: .bold, role: .rounded)
                         .monospacedDigit()
                         .foregroundStyle(.primary)
                     Text(snap.subtitleCountText)
-                        .font(.system(size: 10))
+                        .dockFont(10)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

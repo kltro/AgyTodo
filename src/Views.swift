@@ -233,6 +233,8 @@ struct AgyDockRootView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.75)
         )
+        .environment(\.dockFontScale, CGFloat(store.fontScale))
+        .environment(\.dockFontChoice, store.fontChoice)
         .sheet(item: $editorTarget) { target in
             TodoEditorSheet(
                 existingProjects: store.projects,
@@ -264,6 +266,8 @@ struct AgyDockRootView: View {
                     )
                 }
             }
+            .environment(\.dockFontScale, CGFloat(store.fontScale))
+            .environment(\.dockFontChoice, store.fontChoice)
         }
         .confirmationDialog(
             "确认删除这条待办？",
@@ -301,7 +305,7 @@ struct AgyDockRootView: View {
                     Image(systemName: store.windowMode.symbolName)
                         .font(.system(size: 11))
                     Text(store.windowMode.title)
-                        .font(.system(size: 10.5, weight: .medium))
+                        .dockFont(10.5, weight: .medium, maxScale: 1.12)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                 }
@@ -326,20 +330,21 @@ struct AgyDockRootView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("调节透明度")
+            .help("外观设置（透明度 / 字号 / 字体）")
             .popover(isPresented: $showingOpacityPopover, arrowEdge: .bottom) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("窗口透明度")
-                        .font(.system(size: 12.5, weight: .semibold))
+                VStack(alignment: .leading, spacing: 11) {
+                    Text("外观设置")
+                        .dockFont(12.5, weight: .semibold)
 
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text("贴桌面静置透明度")
-                                .font(.system(size: 11.5))
+                                .dockFont(11.5)
                                 .foregroundStyle(.secondary)
                             Spacer()
                             Text("\(Int((store.desktopIdleOpacity * 100).rounded()))%")
-                                .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                                .dockFont(11.5, weight: .medium, role: .rounded)
+                                .monospacedDigit()
                         }
                         Slider(
                             value: $store.desktopIdleOpacity,
@@ -349,7 +354,7 @@ struct AgyDockRootView: View {
                                 isEditingIdleOpacity = editing
                                 store.previewOpacity = editing ? store.desktopIdleOpacity : nil
                                 if !editing {
-                                    store.commitOpacitySettings()
+                                    store.commitAppearanceSettings()
                                 }
                             }
                         )
@@ -363,11 +368,12 @@ struct AgyDockRootView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text("点击 / 窗口透明度")
-                                .font(.system(size: 11.5))
+                                .dockFont(11.5)
                                 .foregroundStyle(.secondary)
                             Spacer()
                             Text("\(Int((store.activeOpacity * 100).rounded()))%")
-                                .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                                .dockFont(11.5, weight: .medium, role: .rounded)
+                                .monospacedDigit()
                         }
                         Slider(
                             value: $store.activeOpacity,
@@ -377,7 +383,7 @@ struct AgyDockRootView: View {
                                 isEditingActiveOpacity = editing
                                 store.previewOpacity = editing ? store.activeOpacity : nil
                                 if !editing {
-                                    store.commitOpacitySettings()
+                                    store.commitAppearanceSettings()
                                 }
                             }
                         )
@@ -388,27 +394,173 @@ struct AgyDockRootView: View {
                         }
                     }
 
+                    Divider().opacity(0.18)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("字号大小")
+                                .dockFont(11.5)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(Int((store.fontScale * 100).rounded()))%")
+                                .dockFont(11.5, weight: .medium, role: .rounded)
+                                .monospacedDigit()
+                        }
+                        Slider(
+                            value: $store.fontScale,
+                            in: 0.85...1.25,
+                            step: 0.05
+                        ) { editing in
+                            if !editing {
+                                store.commitAppearanceSettings()
+                            }
+                        }
+                        HStack(spacing: 6) {
+                            ForEach([("小", 0.90), ("标准", 1.00), ("大", 1.15)], id: \.0) { label, scale in
+                                let selected = abs(store.fontScale - scale) < 0.02
+                                Button {
+                                    store.fontScale = scale
+                                    store.commitAppearanceSettings()
+                                } label: {
+                                    Text("\(label) \(Int((scale * 100).rounded()))%")
+                                        .dockFont(10.5, weight: selected ? .semibold : .medium, role: .rounded)
+                                        .monospacedDigit()
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 3.5)
+                                        .background(
+                                            Capsule()
+                                                .fill(selected ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.06))
+                                        )
+                                        .overlay(
+                                            Capsule()
+                                                .strokeBorder(selected ? Color.accentColor.opacity(0.55) : Color.clear, lineWidth: 0.8)
+                                        )
+                                        .contentShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("界面字体")
+                                .dockFont(11.5)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(DockTypography.displayName(for: store.fontChoice))
+                                .dockFont(10.5, weight: .medium)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+
+                        HStack(spacing: 4) {
+                            ForEach(DockFontPreset.allCases) { preset in
+                                let selected = store.fontChoice == preset.rawValue
+                                Button {
+                                    store.fontChoice = preset.rawValue
+                                    store.commitAppearanceSettings()
+                                } label: {
+                                    Text(preset.label)
+                                        .dockFont(10.5, weight: selected ? .semibold : .medium)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 4)
+                                        .background(
+                                            Capsule()
+                                                .fill(selected ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.06))
+                                        )
+                                        .overlay(
+                                            Capsule()
+                                                .strokeBorder(selected ? Color.accentColor.opacity(0.55) : Color.clear, lineWidth: 0.8)
+                                        )
+                                        .contentShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+
+                        Menu {
+                            if !TodoStore.preferredFontFamilies.isEmpty {
+                                Section("推荐字体") {
+                                    ForEach(TodoStore.preferredFontFamilies, id: \.self) { family in
+                                        let value = DockTypography.customChoiceValue(for: family)
+                                        Button {
+                                            store.fontChoice = value
+                                            store.commitAppearanceSettings()
+                                        } label: {
+                                            HStack {
+                                                Text(family)
+                                                if store.fontChoice == value {
+                                                    Image(systemName: "checkmark")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Section("全部已安装字体") {
+                                ForEach(TodoStore.installedFontFamilies, id: \.self) { family in
+                                    let value = DockTypography.customChoiceValue(for: family)
+                                    Button {
+                                        store.fontChoice = value
+                                        store.commitAppearanceSettings()
+                                    } label: {
+                                        HStack {
+                                            Text(family)
+                                            if store.fontChoice == value {
+                                                Image(systemName: "checkmark")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(DockTypography.customFamilyName(from: store.fontChoice) ?? "选择本机已安装字体…")
+                                    .dockFont(11)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer()
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(Color.primary.opacity(0.06))
+                            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.6)
+                            )
+                        }
+                        .menuStyle(.borderlessButton)
+                    }
+
                     HStack {
                         Spacer()
                         Button("恢复默认") {
                             isEditingIdleOpacity = false
                             isEditingActiveOpacity = false
-                            store.resetOpacityDefaults()
+                            store.resetAppearanceDefaults()
                         }
-                        .font(.system(size: 11))
+                        .dockFont(11)
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                     }
                 }
                 .padding(14)
-                .frame(width: 240)
+                .frame(width: 268)
+                .environment(\.dockFontScale, CGFloat(store.fontScale))
+                .environment(\.dockFontChoice, store.fontChoice)
             }
             .onChange(of: showingOpacityPopover) { _, isOpen in
                 if !isOpen {
                     isEditingIdleOpacity = false
                     isEditingActiveOpacity = false
                     store.previewOpacity = nil
-                    store.commitOpacitySettings()
+                    store.commitAppearanceSettings()
                 }
             }
 
@@ -490,12 +642,12 @@ struct AgyDockRootView: View {
                         Image(systemName: section == .todo ? "checklist" : "chart.bar.xaxis")
                             .font(.system(size: 10.5, weight: .semibold))
                         Text(section.label)
-                            .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                            .dockFont(11.5, weight: isSelected ? .semibold : .medium, maxScale: 1.12)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                         if section == .todo {
                             Text("\(store.openCount)")
-                                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                .dockFont(10, weight: .semibold, role: .rounded, maxScale: 1.12)
                                 .monospacedDigit()
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
@@ -554,7 +706,7 @@ struct AgyDockRootView: View {
                 .padding(.vertical, 2)
                 .padding(.trailing, 10)
             }
-            .frame(height: 28)
+            .frame(height: max(28, round(28 * CGFloat(store.fontScale))))
             .mask(
                 HStack(spacing: 0) {
                     Color.black
@@ -570,7 +722,7 @@ struct AgyDockRootView: View {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 10, weight: .semibold))
                     Text("\(store.projects.count)")
-                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                        .dockFont(10.5, weight: .medium, role: .rounded, maxScale: 1.15)
                         .monospacedDigit()
                 }
                 .padding(.horizontal, 7)
@@ -599,6 +751,8 @@ struct AgyDockRootView: View {
                     tabScrollTrigger += 1
                     showingProjectPicker = false
                 }
+                .environment(\.dockFontScale, CGFloat(store.fontScale))
+                .environment(\.dockFontChoice, store.fontChoice)
             }
         }
         .padding(.horizontal, 12)
@@ -618,9 +772,9 @@ struct AgyDockRootView: View {
                     .fill(color)
                     .frame(width: 7, height: 7)
                 Text(title)
-                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                    .dockFont(11.5, weight: isSelected ? .semibold : .medium, maxScale: 1.15)
                 Text("\(count)")
-                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .dockFont(10.5, weight: .medium, role: .rounded, maxScale: 1.15)
                     .monospacedDigit()
                     .foregroundStyle(isSelected ? Color.primary : Color.secondary)
             }
@@ -645,7 +799,7 @@ struct AgyDockRootView: View {
                 .font(.system(size: 11))
                 .foregroundStyle(Color.accentColor)
             Text(text)
-                .font(.system(size: 11))
+                .dockFont(11)
                 .lineLimit(2)
             Spacer(minLength: 4)
             Button {
@@ -683,10 +837,10 @@ struct AgyDockRootView: View {
                                 .fill(ProjectStyle.color(for: proj, index: store.projects.firstIndex(of: proj)))
                                 .frame(width: 8, height: 8)
                             Text(proj)
-                                .font(.system(size: 12, weight: .semibold))
+                                .dockFont(12, weight: .semibold)
                                 .foregroundStyle(.secondary)
                             Text("(\(projItems.count))")
-                                .font(.system(size: 11))
+                                .dockFont(11)
                                 .monospacedDigit()
                                 .foregroundStyle(.tertiary)
                             Spacer()
@@ -706,7 +860,7 @@ struct AgyDockRootView: View {
                             .font(.system(size: 28))
                             .foregroundStyle(.tertiary)
                         Text(store.showCompleted ? "暂无待办记录" : "当前筛选下所有待办均已完成")
-                            .font(.system(size: 12.5))
+                            .dockFont(12.5)
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity)
@@ -736,7 +890,7 @@ struct AgyDockRootView: View {
 
                 VStack(alignment: .leading, spacing: 5) {
                     Text(item.title)
-                        .font(.system(size: 13, weight: .medium))
+                        .dockFont(13, weight: .medium)
                         .strikethrough(item.completed)
                         .foregroundStyle(item.completed ? .secondary : .primary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -750,7 +904,7 @@ struct AgyDockRootView: View {
                         HStack(spacing: 6) {
                             if item.priority != .none {
                                 Text(item.priority.label)
-                                    .font(.system(size: 10, weight: .semibold))
+                                    .dockFont(10, weight: .semibold)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
                                     .background(item.priority.color.opacity(0.16))
@@ -760,7 +914,7 @@ struct AgyDockRootView: View {
 
                             if !item.checklist.isEmpty {
                                 Label("\(item.doneCheckCount)/\(item.checklist.count)", systemImage: "checklist")
-                                    .font(.system(size: 10.5))
+                                    .dockFont(10.5)
                                     .monospacedDigit()
                                     .foregroundStyle(.secondary)
                             }
@@ -781,7 +935,7 @@ struct AgyDockRootView: View {
                                         Image(systemName: "arrow.up.forward")
                                             .font(.system(size: 8.5, weight: .semibold))
                                     }
-                                    .font(.system(size: 10.5))
+                                    .dockFont(10.5)
                                     .foregroundStyle(Color.accentColor.opacity(0.92))
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1.5)
@@ -793,7 +947,7 @@ struct AgyDockRootView: View {
                                 .help("点击复制并切到 Antigravity：\(item.conversationTitle)")
                             } else {
                                 Text(item.conversationTitle)
-                                    .font(.system(size: 10.5))
+                                    .dockFont(10.5)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                                     .contentShape(Rectangle())
@@ -844,7 +998,7 @@ struct AgyDockRootView: View {
 
                 if !item.summary.isEmpty {
                     Text(item.summary)
-                        .font(.system(size: 12))
+                        .dockFont(12)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -852,7 +1006,7 @@ struct AgyDockRootView: View {
                 if !item.checklist.isEmpty {
                     VStack(alignment: .leading, spacing: 5) {
                         Text("验收清单")
-                            .font(.system(size: 11, weight: .semibold))
+                            .dockFont(11, weight: .semibold)
                             .foregroundStyle(.secondary)
 
                         ForEach(item.checklist) { check in
@@ -865,7 +1019,7 @@ struct AgyDockRootView: View {
                                         .foregroundStyle(check.done ? Color.green : Color.secondary)
                                         .padding(.top, 1)
                                     Text(check.text)
-                                        .font(.system(size: 11.5))
+                                        .dockFont(11.5)
                                         .strikethrough(check.done)
                                         .foregroundStyle(check.done ? .secondary : .primary)
                                         .fixedSize(horizontal: false, vertical: true)
@@ -887,7 +1041,7 @@ struct AgyDockRootView: View {
                                     NSWorkspace.shared.open(url)
                                 } label: {
                                     Label(link.title, systemImage: "link")
-                                        .font(.system(size: 11))
+                                        .dockFont(11)
                                         .foregroundStyle(Color.accentColor)
                                         .contentShape(Rectangle())
                                 }
@@ -910,7 +1064,7 @@ struct AgyDockRootView: View {
                                 Image(systemName: isNotesExpanded ? "chevron.down" : "chevron.right")
                                     .font(.system(size: 9.5, weight: .semibold))
                                 Text("技术备注与路径")
-                                    .font(.system(size: 11, weight: .medium))
+                                    .dockFont(11, weight: .medium)
                             }
                             .foregroundStyle(.secondary)
                             .padding(.vertical, 2)
@@ -920,7 +1074,7 @@ struct AgyDockRootView: View {
 
                         if isNotesExpanded {
                             Text(item.notes)
-                                .font(.system(size: 10.5, design: .monospaced))
+                                .dockFont(10.5, role: .mono)
                                 .foregroundStyle(.secondary)
                                 .textSelection(.enabled)
                                 .padding(8)
@@ -937,7 +1091,7 @@ struct AgyDockRootView: View {
                             store.jumpToConversation(item: item)
                         } label: {
                             Label("回原对话", systemImage: "arrow.up.forward.app")
-                                .font(.system(size: 11, weight: .medium))
+                                .dockFont(11, weight: .medium)
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
@@ -946,7 +1100,7 @@ struct AgyDockRootView: View {
                             store.copyConversationID(item: item)
                         } label: {
                             Text("复制 ID")
-                                .font(.system(size: 11))
+                                .dockFont(11)
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
@@ -1141,7 +1295,7 @@ struct ProjectPickerPopover: View {
                     .foregroundStyle(.secondary)
                 TextField("搜索项目...", text: $searchText)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 12))
+                    .dockFont(12)
                 if !searchText.isEmpty {
                     Button {
                         searchText = ""
@@ -1182,7 +1336,7 @@ struct ProjectPickerPopover: View {
 
                     if filteredProjects.isEmpty {
                         Text("无匹配项目")
-                            .font(.system(size: 11.5))
+                            .dockFont(11.5)
                             .foregroundStyle(.secondary)
                             .padding(.vertical, 16)
                     }
@@ -1207,11 +1361,11 @@ struct ProjectPickerPopover: View {
                     .fill(color)
                     .frame(width: 7, height: 7)
                 Text(title)
-                    .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                    .dockFont(12, weight: selected ? .semibold : .regular)
                     .lineLimit(1)
                 Spacer()
                 Text("\(count)")
-                    .font(.system(size: 11, design: .rounded))
+                    .dockFont(11, role: .rounded)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                 if selected {
