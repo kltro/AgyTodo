@@ -174,28 +174,28 @@ struct TokenDashboardView: View {
 
     private var statsKpiGrid: some View {
         let t = tokenStore.snapshot.totals
-        let netSub = "入 \(TokenFormat.compact(t.inputTokens)) · 出 \(TokenFormat.compact(t.outputTokens))"
+        let netSub = "入 \(TokenFormat.chineseCompact(t.inputTokens)) · 出 \(TokenFormat.chineseCompact(t.outputTokens))"
         let cacheSub = "命中率 \(TokenFormat.percent(t.cacheHitRate))"
         let callSub = "覆盖 \(tokenStore.snapshot.activeConversationCount) 个会话"
 
         return LazyVGrid(columns: kpiColumns, spacing: 8) {
             statsKpiCard(
                 title: "总 Token",
-                value: TokenFormat.compact(t.totalTokens),
+                value: TokenFormat.chineseCompact(t.totalTokens),
                 subtitle: "含缓存读取",
                 accent: Color(red: 0.31, green: 0.65, blue: 0.99),
                 tooltip: "精确总数：\(TokenFormat.exact(t.totalTokens))"
             )
             statsKpiCard(
                 title: "净消耗",
-                value: TokenFormat.compact(t.netTokens),
+                value: TokenFormat.chineseCompact(t.netTokens),
                 subtitle: netSub,
                 accent: Color(red: 0.24, green: 0.76, blue: 0.52),
                 tooltip: "新输入 \(TokenFormat.exact(t.inputTokens)) + 输出 \(TokenFormat.exact(t.outputTokens)) = \(TokenFormat.exact(t.netTokens))"
             )
             statsKpiCard(
                 title: "缓存读取",
-                value: TokenFormat.compact(t.cacheReadTokens),
+                value: TokenFormat.chineseCompact(t.cacheReadTokens),
                 subtitle: cacheSub,
                 accent: Color(red: 0.15, green: 0.71, blue: 0.81),
                 tooltip: "精确缓存读取：\(TokenFormat.exact(t.cacheReadTokens))（命中率 \(TokenFormat.percent(t.cacheHitRate))）"
@@ -322,9 +322,10 @@ struct TokenDashboardView: View {
                                     }
                                     .frame(height: 8)
 
-                                    Text(TokenFormat.compact(val))
+                                    Text(TokenFormat.chineseCompact(val))
                                         .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                        .frame(width: 50, alignment: .trailing)
+                                        .lineLimit(1)
+                                        .frame(width: 56, alignment: .trailing)
 
                                     Text("\(TokenFormat.exactInt(row.totals.calls))次")
                                         .font(.system(size: 10, design: .rounded))
@@ -393,7 +394,7 @@ struct TokenDashboardView: View {
                                         .lineLimit(1)
                                         .truncationMode(.middle)
                                     Spacer(minLength: 4)
-                                    Text(TokenFormat.compact(row.totals.totalTokens))
+                                    Text(TokenFormat.chineseCompact(row.totals.totalTokens))
                                         .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                                     Text(TokenFormat.percent(row.share))
                                         .font(.system(size: 10, design: .rounded))
@@ -463,10 +464,10 @@ struct TokenDashboardView: View {
                                     .font(.system(size: 11.5, weight: .medium))
                                     .lineLimit(1)
                                 HStack(spacing: 6) {
-                                    Text(TokenFormat.compact(row.totals.totalTokens))
+                                    Text(TokenFormat.chineseCompact(row.totals.totalTokens))
                                         .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                                         .foregroundStyle(Color.accentColor)
-                                    Text("净 \(TokenFormat.compact(row.totals.netTokens))")
+                                    Text("净 \(TokenFormat.chineseCompact(row.totals.netTokens))")
                                         .font(.system(size: 10))
                                         .foregroundStyle(.secondary)
                                     Text("\(TokenFormat.exactInt(row.totals.calls)) 次")

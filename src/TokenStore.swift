@@ -180,7 +180,7 @@ final class TokenStore: ObservableObject {
             let s = snapshot
             var lines: [String] = []
             lines.append("Antigravity Token 统计（\(s.range.label)）")
-            lines.append("- 总 Token：\(TokenFormat.exact(s.totals.totalTokens))（\(TokenFormat.compact(s.totals.totalTokens))）")
+            lines.append("- 总 Token：\(TokenFormat.exact(s.totals.totalTokens))（\(TokenFormat.chineseCompact(s.totals.totalTokens))）")
             lines.append("- 净消耗（新输入+输出）：\(TokenFormat.exact(s.totals.netTokens))（入 \(TokenFormat.exact(s.totals.inputTokens)) · 出 \(TokenFormat.exact(s.totals.outputTokens))）")
             lines.append("- 缓存读取：\(TokenFormat.exact(s.totals.cacheReadTokens))（命中率 \(TokenFormat.percent(s.totals.cacheHitRate))）")
             lines.append("- 调用次数：\(TokenFormat.exactInt(s.totals.calls)) · 覆盖会话：\(s.activeConversationCount)（本地共 \(s.totalConversationCount)）")
