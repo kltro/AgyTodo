@@ -1,6 +1,10 @@
 import AppKit
 import SwiftUI
 
+final class ClickThroughHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 final class DockWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -197,7 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.updateWindowOpacity(animated: true)
             }
         )
-        let hostingView = NSHostingView(rootView: rootView)
+        let hostingView = ClickThroughHostingView(rootView: rootView)
         hostingView.sizingOptions = []
         hostingView.translatesAutoresizingMaskIntoConstraints = true
         hostingView.autoresizingMask = [.width, .height]

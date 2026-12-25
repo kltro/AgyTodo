@@ -3,6 +3,7 @@ import SwiftUI
 struct TokenDashboardView: View {
     @ObservedObject var tokenStore: TokenStore
     @ObservedObject var todoStore: TodoStore
+    @State private var hoveredSubTab: TokenSubTab? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,6 +46,7 @@ struct TokenDashboardView: View {
             HStack(spacing: 2) {
                 ForEach(TokenSubTab.allCases) { tab in
                     let isSelected = tokenStore.subTab == tab
+                    let isHovered = hoveredSubTab == tab
                     Button {
                         withAnimation(.easeInOut(duration: 0.14)) {
                             tokenStore.subTab = tab
@@ -58,12 +60,20 @@ struct TokenDashboardView: View {
                             .padding(.vertical, 4)
                             .background(
                                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(isSelected ? Color.primary.opacity(todoStore.isVisuallyActive ? 0.14 : 0.20) : Color.clear)
+                                    .fill(
+                                        isSelected
+                                            ? Color.primary.opacity(todoStore.isVisuallyActive ? 0.14 : 0.20)
+                                            : (isHovered ? Color.primary.opacity(0.07) : Color.clear)
+                                    )
                             )
+                            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                             .foregroundStyle(isSelected ? Color.primary : Color.secondary)
                     }
                     .buttonStyle(.plain)
                     .fixedSize(horizontal: true, vertical: false)
+                    .onHover { isOver in
+                        hoveredSubTab = isOver ? tab : (hoveredSubTab == tab ? nil : hoveredSubTab)
+                    }
                 }
             }
             .padding(2)
@@ -119,6 +129,7 @@ struct TokenDashboardView: View {
                             Capsule()
                                 .strokeBorder(isSelected ? Color.accentColor.opacity(0.55) : Color.clear, lineWidth: 0.8)
                         )
+                        .contentShape(Capsule())
                         .foregroundStyle(isSelected ? Color.primary : Color.secondary)
                 }
                 .buttonStyle(.plain)
@@ -144,6 +155,8 @@ struct TokenDashboardView: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }

@@ -70,10 +70,13 @@ struct DockPillPicker<Option: Identifiable & Hashable>: View {
     var fontSize: CGFloat = 10.5
     let label: (Option) -> String
 
+    @State private var hoveredOption: Option? = nil
+
     var body: some View {
         HStack(spacing: 2) {
             ForEach(options) { option in
                 let selected = selection == option
+                let hovered = hoveredOption == option
                 Button {
                     withAnimation(.easeInOut(duration: 0.14)) {
                         selection = option
@@ -87,12 +90,20 @@ struct DockPillPicker<Option: Identifiable & Hashable>: View {
                         .padding(.vertical, verticalPadding)
                         .background(
                             Capsule()
-                                .fill(selected ? Color.primary.opacity(isVisuallyActive ? 0.16 : 0.22) : Color.clear)
+                                .fill(
+                                    selected
+                                        ? Color.primary.opacity(isVisuallyActive ? 0.16 : 0.22)
+                                        : (hovered ? Color.primary.opacity(0.07) : Color.clear)
+                                )
                         )
+                        .contentShape(Capsule())
                         .foregroundStyle(selected ? Color.primary : Color.secondary)
                 }
                 .buttonStyle(.plain)
                 .fixedSize(horizontal: true, vertical: false)
+                .onHover { isOver in
+                    hoveredOption = isOver ? option : (hoveredOption == option ? nil : hoveredOption)
+                }
             }
         }
         .padding(2)

@@ -265,10 +265,11 @@ struct TokenOverviewView: View {
                             } label: {
                                 Image(systemName: "chevron.left")
                                     .font(.system(size: 9.5, weight: .semibold))
-                                    .frame(width: 18, height: 18)
+                                    .frame(width: 20, height: 20)
                                     .background(Color.primary.opacity(canStepPrev ? 0.06 : 0.03))
                                     .foregroundStyle(canStepPrev ? Color.secondary : Color.secondary.opacity(0.35))
                                     .clipShape(Circle())
+                                    .contentShape(Circle())
                             }
                             .buttonStyle(.plain)
                             .disabled(!canStepPrev)
@@ -283,10 +284,11 @@ struct TokenOverviewView: View {
                             } label: {
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 9.5, weight: .semibold))
-                                    .frame(width: 18, height: 18)
+                                    .frame(width: 20, height: 20)
                                     .background(Color.primary.opacity(canStepNext ? 0.06 : 0.03))
                                     .foregroundStyle(canStepNext ? Color.secondary : Color.secondary.opacity(0.35))
                                     .clipShape(Circle())
+                                    .contentShape(Circle())
                             }
                             .buttonStyle(.plain)
                             .disabled(!canStepNext)
@@ -564,6 +566,9 @@ struct TokenOverviewView: View {
                     }
                     .font(.system(size: 11))
                     .foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }

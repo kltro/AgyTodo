@@ -232,13 +232,18 @@ struct TokenStatsView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 if allModels.count > 6 {
-                    Button(showAllStatsModels ? "收起" : "展开全部") {
+                    Button {
                         withAnimation(.easeInOut(duration: 0.16)) {
                             showAllStatsModels.toggle()
                         }
+                    } label: {
+                        Text(showAllStatsModels ? "收起" : "展开全部")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .contentShape(Capsule())
                     }
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Color.accentColor)
                     .buttonStyle(.plain)
                 }
             }
@@ -362,6 +367,7 @@ struct TokenStatsView: View {
                                     .padding(4.5)
                                     .background(Color.accentColor.opacity(0.12))
                                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                             }
                             .buttonStyle(.plain)
                             .help("复制对话标题并切回 Antigravity：\(row.title)")

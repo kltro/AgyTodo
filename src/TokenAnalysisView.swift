@@ -109,10 +109,11 @@ struct TokenAnalysisView: View {
                     } label: {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 11, weight: .semibold))
-                            .frame(width: 22, height: 22)
+                            .frame(width: 24, height: 24)
                             .background(Color.primary.opacity(snap.canGoPrev ? 0.06 : 0.03))
                             .foregroundStyle(snap.canGoPrev ? Color.primary : Color.secondary.opacity(0.4))
                             .clipShape(Circle())
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .disabled(!snap.canGoPrev)
@@ -124,10 +125,11 @@ struct TokenAnalysisView: View {
                     } label: {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 11, weight: .semibold))
-                            .frame(width: 22, height: 22)
+                            .frame(width: 24, height: 24)
                             .background(Color.primary.opacity(snap.canGoNext ? 0.06 : 0.03))
                             .foregroundStyle(snap.canGoNext ? Color.primary : Color.secondary.opacity(0.4))
                             .clipShape(Circle())
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .disabled(!snap.canGoNext)
@@ -389,6 +391,7 @@ struct TokenAnalysisView: View {
                                         .font(.system(size: 11.5))
                                         .foregroundStyle(Color.accentColor)
                                         .frame(width: 24, height: 22)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .help("复制对话标题并切回 Antigravity：\(row.title)")
@@ -407,16 +410,19 @@ struct TokenAnalysisView: View {
                 }
 
                 if allRows.count > 5 {
-                    Button(showAllConversations ? "收起" : "显示更多（共 \(allRows.count)）") {
+                    Button {
                         withAnimation(.easeInOut(duration: 0.16)) {
                             showAllConversations.toggle()
                         }
+                    } label: {
+                        Text(showAllConversations ? "收起" : "显示更多（共 \(allRows.count)）")
+                            .font(.system(size: 11, weight: .medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Color.primary.opacity(0.08))
+                            .clipShape(Capsule())
+                            .contentShape(Capsule())
                     }
-                    .font(.system(size: 11, weight: .medium))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Color.primary.opacity(0.08))
-                    .clipShape(Capsule())
                     .buttonStyle(.plain)
                     .padding(.top, 4)
                 }

@@ -101,11 +101,11 @@ struct HorizontalWheelScrollView<Content: View>: NSViewRepresentable {
 
     @MainActor
     final class Coordinator {
-        var hostingView: NSHostingView<Content>
+        var hostingView: ClickThroughHostingView<Content>
         var lastScrollTrigger: Int = 0
 
         init(rootView: Content) {
-            self.hostingView = NSHostingView(rootView: rootView)
+            self.hostingView = ClickThroughHostingView(rootView: rootView)
         }
     }
 
@@ -309,6 +309,7 @@ struct AgyDockRootView: View {
                 .padding(.vertical, 3)
                 .background(Color.primary.opacity(0.08))
                 .clipShape(Capsule())
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .fixedSize(horizontal: true, vertical: false)
@@ -321,6 +322,8 @@ struct AgyDockRootView: View {
                 Image(systemName: "circle.lefthalf.filled")
                     .font(.system(size: 12.5))
                     .foregroundStyle(showingOpacityPopover ? Color.accentColor : Color.secondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("调节透明度")
@@ -416,6 +419,8 @@ struct AgyDockRootView: View {
                     Image(systemName: store.showCompleted ? "checkmark.circle.fill" : "checkmark.circle")
                         .font(.system(size: 13))
                         .foregroundStyle(store.showCompleted ? Color.accentColor : Color.secondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(store.showCompleted ? "隐藏已完成" : "显示已完成")
@@ -425,6 +430,8 @@ struct AgyDockRootView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("新建待办")
@@ -433,16 +440,19 @@ struct AgyDockRootView: View {
                     let force = NSEvent.modifierFlags.contains(.option)
                     tokenStore.refresh(forceFullRescan: force)
                 } label: {
-                    if tokenStore.isScanning {
-                        ProgressView()
-                            .controlSize(.small)
-                            .scaleEffect(0.72)
-                            .frame(width: 14, height: 14)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                    Group {
+                        if tokenStore.isScanning {
+                            ProgressView()
+                                .controlSize(.small)
+                                .scaleEffect(0.72)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
                     }
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(tokenStore.isScanning)
@@ -455,6 +465,8 @@ struct AgyDockRootView: View {
                 Image(systemName: "minus")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("收起到菜单栏")
@@ -504,6 +516,7 @@ struct AgyDockRootView: View {
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
                             .fill(isSelected ? Color.primary.opacity(store.isVisuallyActive ? 0.12 : 0.18) : Color.clear)
                     )
+                    .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .foregroundStyle(isSelected ? Color.primary : Color.secondary)
                 }
                 .buttonStyle(.plain)
@@ -566,6 +579,7 @@ struct AgyDockRootView: View {
                     Capsule()
                         .fill(showingProjectPicker ? Color.accentColor.opacity(0.20) : Color.primary.opacity(0.08))
                 )
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .help("查看或搜索全部项目")
@@ -620,6 +634,7 @@ struct AgyDockRootView: View {
                 Capsule()
                     .strokeBorder(isSelected ? color.opacity(0.55) : Color.clear, lineWidth: 0.8)
             )
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }
@@ -639,6 +654,8 @@ struct AgyDockRootView: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
@@ -712,7 +729,8 @@ struct AgyDockRootView: View {
                     Image(systemName: item.completed ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 16))
                         .foregroundStyle(item.completed ? Color.green : item.priority.color)
-                        .padding(.top, 1)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
 
@@ -769,6 +787,7 @@ struct AgyDockRootView: View {
                                     .padding(.vertical, 1.5)
                                     .background(Color.accentColor.opacity(0.10))
                                     .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                    .contentShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                                 }
                                 .buttonStyle(.plain)
                                 .help("点击复制并切到 Antigravity：\(item.conversationTitle)")
@@ -802,6 +821,7 @@ struct AgyDockRootView: View {
                             .padding(4)
                             .background(Color.accentColor.opacity(0.12))
                             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .help("回原对话：\(item.conversationTitle.isEmpty ? item.conversationId : item.conversationTitle)")
@@ -813,7 +833,8 @@ struct AgyDockRootView: View {
                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
-                        .padding(5)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
@@ -850,6 +871,7 @@ struct AgyDockRootView: View {
                                         .fixedSize(horizontal: false, vertical: true)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                         }
@@ -867,6 +889,7 @@ struct AgyDockRootView: View {
                                     Label(link.title, systemImage: "link")
                                         .font(.system(size: 11))
                                         .foregroundStyle(Color.accentColor)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -890,6 +913,8 @@ struct AgyDockRootView: View {
                                     .font(.system(size: 11, weight: .medium))
                             }
                             .foregroundStyle(.secondary)
+                            .padding(.vertical, 2)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
 
@@ -934,6 +959,8 @@ struct AgyDockRootView: View {
                     } label: {
                         Image(systemName: "pencil")
                             .font(.system(size: 11.5))
+                            .frame(width: 24, height: 22)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help("编辑")
@@ -944,6 +971,8 @@ struct AgyDockRootView: View {
                         Image(systemName: "trash")
                             .font(.system(size: 11.5))
                             .foregroundStyle(.red.opacity(0.85))
+                            .frame(width: 24, height: 22)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help("删除")
@@ -1120,6 +1149,8 @@ struct ProjectPickerPopover: View {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -1193,6 +1224,7 @@ struct ProjectPickerPopover: View {
             .padding(.vertical, 5)
             .background(selected ? Color.accentColor.opacity(0.14) : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(.plain)
     }
