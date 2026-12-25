@@ -121,6 +121,15 @@ enum ProjectStyle {
         Color(red: 0.91, green: 0.42, blue: 0.73),
     ]
 
+    static let chartPalette: [Color] = [
+        Color(red: 0.37, green: 0.66, blue: 1.00), // #5EA8FF 天蓝
+        Color(red: 0.96, green: 0.62, blue: 0.34), // #F59E56 暖橙
+        Color(red: 0.36, green: 0.84, blue: 0.52), // #5CD685 薄荷绿
+        Color(red: 0.96, green: 0.45, blue: 0.71), // #F472B6 洋红
+        Color(red: 0.65, green: 0.55, blue: 0.98), // #A78BFA 柔紫
+        Color(red: 0.22, green: 0.74, blue: 0.97), // #38BDF8 青蓝
+    ]
+
     static func color(for project: String, index: Int? = nil) -> Color {
         if let idx = index, idx >= 0 {
             return palette[idx % palette.count]
@@ -130,6 +139,10 @@ enum ProjectStyle {
             hash = ((hash << 5) &+ hash) &+ UInt64(b)
         }
         return palette[Int(hash % UInt64(palette.count))]
+    }
+
+    static func chartColor(index: Int) -> Color {
+        chartPalette[abs(index) % chartPalette.count]
     }
 }
 
@@ -147,43 +160,62 @@ enum DockSection: String, CaseIterable, Identifiable {
     }
 }
 
-enum TokenRange: String, CaseIterable, Identifiable {
-    case today
-    case last7Days
-    case last30Days
-    case all
+enum TokenSubTab: String, CaseIterable, Identifiable {
+    case overview
+    case analysis
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .today: return "今日"
-        case .last7Days: return "近 7 天"
-        case .last30Days: return "近 30 天"
-        case .all: return "全部"
-        }
-    }
-
-    var dayCount: Int? {
-        switch self {
-        case .today: return 1
-        case .last7Days: return 7
-        case .last30Days: return 30
-        case .all: return nil
+        case .overview: return "概览"
+        case .analysis: return "分析"
         }
     }
 }
 
-enum TokenMetricMode: String, CaseIterable, Identifiable {
-    case total
-    case net
+enum TokenActivityViewMode: String, CaseIterable, Identifiable {
+    case daily
+    case weekly
+    case cumulative
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .total: return "总计"
-        case .net: return "去缓存"
+        case .daily: return "每日"
+        case .weekly: return "每周"
+        case .cumulative: return "累计"
+        }
+    }
+}
+
+enum TokenAnalysisWindow: Int, CaseIterable, Identifiable {
+    case days7 = 7
+    case days30 = 30
+
+    var id: Int { rawValue }
+
+    var label: String {
+        switch self {
+        case .days7: return "7 天"
+        case .days30: return "30 天"
+        }
+    }
+}
+
+enum TokenAnalysisDimension: String, CaseIterable, Identifiable {
+    case source
+    case model
+    case tokenType
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .source: return "按来源"
+        case .model: return "按模型"
+        case .tokenType: return "按类型"
         }
     }
 }
@@ -223,14 +255,6 @@ struct TokenTotals: Codable, Equatable {
     }
 }
 
-struct DailyTokenRow: Identifiable, Equatable {
-    var day: String
-    var shortLabel: String
-    var totals: TokenTotals
-
-    var id: String { day }
-}
-
 struct ModelTokenRow: Identifiable, Equatable {
     var model: String
     var totals: TokenTotals
@@ -239,36 +263,109 @@ struct ModelTokenRow: Identifiable, Equatable {
     var id: String { model }
 }
 
-struct ConversationTokenRow: Identifiable, Equatable {
+struct TokenOverviewStats: Equatable {
+    var totalTokens: Int64 = 0
+    var netTokens: Int64 = 0
+    var inputTokens: Int64 = 0
+    var cacheReadTokens: Int64 = 0
+    var outputTokens: Int64 = 0
+    var peakDay: String = ""
+    var peakDayTokens: Int64 = 0
+    var longestActiveSeconds: Double = 0
+    var longestConversationTitle: String = ""
+    var currentStreakDays: Int = 0
+    var longestStreakDays: Int = 0
+    var cacheHitRate: Double = 0
+    var totalCalls: Int = 0
+    var totalConversations: Int = 0
+    var topModels: [ModelTokenRow] = []
+}
+
+struct HeatmapDayCell: Identifiable, Equatable {
+    var day: String
+    var date: Date
+    var totals: TokenTotals
+    var level: Int // 0...4
+
+    var id: String { day }
+}
+
+struct HeatmapWeekColumn: Identifiable, Equatable {
+    var index: Int
+    var monthLabel: String?
+    var cells: [HeatmapDayCell?] // 7 rows (Mon...Sun)
+
+    var id: Int { index }
+}
+
+struct WeeklyTokenBar: Identifiable, Equatable {
+    var weekStart: String
+    var label: String
+    var totals: TokenTotals
+
+    var id: String { weekStart }
+}
+
+struct CumulativePoint: Identifiable, Equatable {
+    var day: String
+    var shortLabel: String
+    var cumulativeTokens: Int64
+    var dayTokens: Int64
+
+    var id: String { day }
+}
+
+struct StackedBarSegment: Identifiable, Equatable {
+    var id: String
+    var category: String
+    var tokens: Int64
+    var colorIndex: Int
+}
+
+struct StackedDayColumn: Identifiable, Equatable {
+    var day: String
+    var shortLabel: String
+    var totalTokens: Int64
+    var totals: TokenTotals
+    var segments: [StackedBarSegment]
+
+    var id: String { day }
+}
+
+struct AnalysisLegendItem: Identifiable, Equatable {
+    var id: String
+    var category: String
+    var tokens: Int64
+    var share: Double
+    var colorIndex: Int
+}
+
+struct ModelSharePair: Identifiable, Equatable {
+    var model: String
+    var tokens: Int64
+
+    var id: String { model }
+}
+
+struct ConversationUsageRow: Identifiable, Equatable {
     var conversationId: String
     var title: String
     var totals: TokenTotals
+    var share: Double
+    var activeSeconds: Double
+    var topModels: [ModelSharePair]
 
     var id: String { conversationId }
 }
 
-struct TokenSnapshot: Equatable {
-    var range: TokenRange
-    var totals: TokenTotals
-    var activeConversationCount: Int
-    var totalConversationCount: Int
-    var dailyRows: [DailyTokenRow]
-    var modelRows: [ModelTokenRow]
-    var topConversations: [ConversationTokenRow]
-    var updatedAt: Date?
-
-    static func empty(range: TokenRange = .last7Days) -> TokenSnapshot {
-        TokenSnapshot(
-            range: range,
-            totals: TokenTotals(),
-            activeConversationCount: 0,
-            totalConversationCount: 0,
-            dailyRows: [],
-            modelRows: [],
-            topConversations: [],
-            updatedAt: nil
-        )
-    }
+struct TokenAnalysisSnapshot: Equatable {
+    var startDateLabel: String = ""
+    var endDateLabel: String = ""
+    var canGoNext: Bool = false
+    var windowTotals: TokenTotals = TokenTotals()
+    var columns: [StackedDayColumn] = []
+    var legend: [AnalysisLegendItem] = []
+    var conversations: [ConversationUsageRow] = []
 }
 
 enum TokenFormat {
@@ -302,7 +399,49 @@ enum TokenFormat {
         return "\(value)"
     }
 
+    static func chineseCompact(_ value: Int64) -> String {
+        let absVal = abs(Double(value))
+        let sign = value < 0 ? "-" : ""
+        if absVal >= 100_000_000 {
+            return String(format: "%@%.1f 亿", sign, absVal / 100_000_000.0)
+        }
+        if absVal >= 10_000 {
+            let wan = absVal / 10_000.0
+            if wan >= 100 {
+                return String(format: "%@%.0f 万", sign, wan)
+            }
+            return String(format: "%@%.1f 万", sign, wan)
+        }
+        return exact(value)
+    }
+
+    static func duration(_ seconds: Double) -> String {
+        let total = max(0, Int(seconds.rounded()))
+        if total >= 86_400 {
+            let days = total / 86_400
+            let hours = (total % 86_400) / 3_600
+            return hours > 0 ? "\(days) 天 \(hours) 小时" : "\(days) 天"
+        }
+        if total >= 3_600 {
+            let hours = total / 3_600
+            let mins = (total % 3_600) / 60
+            return mins > 0 ? "\(hours) 小时 \(mins) 分" : "\(hours) 小时"
+        }
+        let mins = max(1, total / 60)
+        return "\(mins) 分"
+    }
+
     static func percent(_ ratio: Double) -> String {
         String(format: "%.1f%%", ratio * 100.0)
+    }
+
+    static func sharePercent(_ ratio: Double) -> String {
+        if ratio <= 0 {
+            return "0%"
+        }
+        if ratio < 0.001 {
+            return "<0.1%"
+        }
+        return String(format: "%.1f%%", ratio * 100.0)
     }
 }
