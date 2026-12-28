@@ -244,11 +244,19 @@ struct TokenDashboardView: View {
     }
 
     private var emptyView: some View {
-        VStack(spacing: 8) {
+        let isRemoteDeviceSelected: Bool = {
+            guard let sel = tokenStore.selectedDeviceId,
+                  let dev = tokenStore.availableDevices.first(where: { $0.id == sel }) else {
+                return false
+            }
+            return !dev.isLocal
+        }()
+
+        return VStack(spacing: 8) {
             Image(systemName: "chart.bar.xaxis")
                 .font(.system(size: 28))
                 .foregroundStyle(.tertiary)
-            Text("暂未检测到本地 Token 记录")
+            Text(isRemoteDeviceSelected ? "该设备暂无 Token 记录" : "暂未检测到本地 Token 记录")
                 .dockFont(12.5)
                 .foregroundStyle(.secondary)
             if let err = tokenStore.lastError, !err.isEmpty {

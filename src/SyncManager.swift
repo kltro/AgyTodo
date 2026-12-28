@@ -593,8 +593,9 @@ final class SyncManager: ObservableObject {
 
     private nonisolated static func loadRemoteTodoSnapshots(excluding selfDeviceId: String) -> [DeviceTodoSnapshot] {
         let fm = FileManager.default
+        let resolvedDir = SyncConfigStore.todosDirURL.resolvingSymlinksInPath()
         guard let urls = try? fm.contentsOfDirectory(
-            at: SyncConfigStore.todosDirURL,
+            at: resolvedDir,
             includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles]
         ) else {

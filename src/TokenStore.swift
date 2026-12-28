@@ -170,12 +170,12 @@ final class TokenStore: ObservableObject {
     private var activeTitles: [String: String] = [:]
     private var activeParents: [String: String] = [:]
     private var activeOrigins: [String: (name: String, isLocal: Bool)] = [:]
-    private var hasLoadedOnce = false
+    private var hasCompletedInitialScan = false
     private let scanQueue = DispatchQueue(label: "com.agydock.token-scanner", qos: .utility)
 
     func refreshIfNeeded(minInterval: TimeInterval = TokenStore.autoRefreshInterval) {
         guard !isScanning else { return }
-        if !hasLoadedOnce {
+        if !hasCompletedInitialScan {
             refresh(forceFullRescan: false)
             return
         }
@@ -189,7 +189,6 @@ final class TokenStore: ObservableObject {
         guard !isScanning else { return }
         isScanning = true
         lastError = nil
-        hasLoadedOnce = true
 
         scanQueue.async { [weak self] in
             let result = Self.performScan(forceFullRescan: forceFullRescan)
@@ -203,6 +202,7 @@ final class TokenStore: ObservableObject {
                 self.remoteSnapshots = remotes
                 self.lastError = result.errorMessage
                 self.lastUpdatedAt = Date()
+                self.hasCompletedInitialScan = true
                 self.isScanning = false
                 self.rebuildAll()
             }
@@ -210,13 +210,15 @@ final class TokenStore: ObservableObject {
     }
 
     func exportLocalDeviceSnapshot(config: SyncConfig) -> DeviceTokenSnapshot {
-        if !hasLoadedOnce && localFiles.isEmpty {
+        if !hasCompletedInitialScan && localFiles.isEmpty {
             let result = Self.performScan(forceFullRescan: false)
             localFiles = result.files
             localTitles = result.titles
             localParents = result.parents
+            lastError = result.errorMessage
             lastUpdatedAt = Date()
-            hasLoadedOnce = true
+            hasCompletedInitialScan = true
+            rebuildAll()
         }
         return DeviceTokenSnapshot(
             version: 1,
@@ -456,7 +458,7 @@ final class TokenStore: ObservableObject {
         print("MSG_SOURCE_7D total=\(msgSource7.totalCount) seriesSum=\(sourceSum) (\(msgSource7.subtitleCountText))")
     }
 
-    private struct ScanResult: Sendable {
+    struct ScanResult: Sendable {
         var files: [String: CachedTranscriptEntry]
         var titles: [String: String]
         var parents: [String: String]
@@ -471,8 +473,8 @@ final class TokenStore: ObservableObject {
         var cumulativePoints: [CumulativePoint]
     }
 
-    private nonisolated static func loadCache() -> [String: CachedTranscriptEntry] {
-        guard let data = try? Data(contentsOf: cacheFileURL),
+    private nonisolated static func loadCache(from cacheURL: URL = TokenStore.cacheFileURL) -> [String: CachedTranscriptEntry] {
+        guard let data = try? Data(contentsOf: cacheURL.resolvingSymlinksInPath()),
               let decoded = try? JSONDecoder().decode(TokenCacheFile.self, from: data),
               decoded.version == cacheVersion else {
             return [:]
@@ -480,42 +482,54 @@ final class TokenStore: ObservableObject {
         return decoded.files
     }
 
-    private nonisolated static func saveCache(_ files: [String: CachedTranscriptEntry]) {
-        try? FileManager.default.createDirectory(at: cacheDirURL, withIntermediateDirectories: true)
+    private nonisolated static func saveCache(_ files: [String: CachedTranscriptEntry], to cacheURL: URL = TokenStore.cacheFileURL) {
+        let dirURL = cacheURL.deletingLastPathComponent().resolvingSymlinksInPath()
+        try? FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+        let resolvedCacheURL = dirURL.appendingPathComponent(cacheURL.lastPathComponent)
         let payload = TokenCacheFile(version: cacheVersion, files: files)
         guard let encoded = try? JSONEncoder().encode(payload) else { return }
-        let tmpURL = cacheDirURL.appendingPathComponent(".token_cache.\(ProcessInfo.processInfo.processIdentifier).tmp")
+        let tmpURL = dirURL.appendingPathComponent(".token_cache.\(ProcessInfo.processInfo.processIdentifier).tmp")
         do {
             try encoded.write(to: tmpURL, options: .atomic)
-            _ = try FileManager.default.replaceItemAt(cacheFileURL, withItemAt: tmpURL)
+            _ = try FileManager.default.replaceItemAt(resolvedCacheURL, withItemAt: tmpURL)
         } catch {
-            try? encoded.write(to: cacheFileURL, options: .atomic)
+            try? encoded.write(to: resolvedCacheURL, options: .atomic)
             try? FileManager.default.removeItem(at: tmpURL)
         }
     }
 
-    private nonisolated static func performScan(forceFullRescan: Bool) -> ScanResult {
+    nonisolated static func performScan(
+        forceFullRescan: Bool,
+        brainRootURL: URL = TokenStore.brainDirURL,
+        summaryDBURL: URL = TokenStore.summaryDBURL,
+        cacheFileURL: URL = TokenStore.cacheFileURL
+    ) -> ScanResult {
         let fm = FileManager.default
         let codec = DateCodec()
-        let previousCache = forceFullRescan ? [:] : loadCache()
+        let previousCache = forceFullRescan ? [:] : loadCache(from: cacheFileURL)
         var nextCache: [String: CachedTranscriptEntry] = [:]
         var rescanned = 0
         var didChange = forceFullRescan
         var errorMessages: [String] = []
 
-        if fm.fileExists(atPath: brainDirURL.path) {
+        // 解析符号链接，确保 brain 软链接到外置卷时 contentsOfDirectory 不会触发 ENOTDIR
+        let resolvedBrainDir = brainRootURL.resolvingSymlinksInPath()
+        var isBrainDir: ObjCBool = false
+        if fm.fileExists(atPath: resolvedBrainDir.path, isDirectory: &isBrainDir), isBrainDir.boolValue {
             do {
                 let convDirs = try fm.contentsOfDirectory(
-                    at: brainDirURL,
+                    at: resolvedBrainDir,
                     includingPropertiesForKeys: [.isDirectoryKey],
                     options: [.skipsHiddenFiles]
                 )
                 for dirURL in convDirs {
                     let convId = dirURL.lastPathComponent
-                    let logURL = dirURL
+                    let resolvedDir = dirURL.resolvingSymlinksInPath()
+                    let logURL = resolvedDir
                         .appendingPathComponent(".system_generated", isDirectory: true)
                         .appendingPathComponent("logs", isDirectory: true)
                         .appendingPathComponent("transcript.jsonl")
+                        .resolvingSymlinksInPath()
 
                     guard let attrs = try? fm.attributesOfItem(atPath: logURL.path) else {
                         continue
@@ -547,10 +561,10 @@ final class TokenStore: ObservableObject {
             didChange = true
         }
         if didChange {
-            saveCache(nextCache)
+            saveCache(nextCache, to: cacheFileURL)
         }
 
-        let metaResult = loadConversationMetadata()
+        let metaResult = loadConversationMetadata(dbURL: summaryDBURL)
         if let dbErr = metaResult.error {
             errorMessages.append(dbErr)
         }
@@ -713,8 +727,9 @@ final class TokenStore: ObservableObject {
         return 0
     }
 
-    private nonisolated static func loadConversationMetadata() -> (titles: [String: String], parents: [String: String], error: String?) {
-        guard FileManager.default.fileExists(atPath: summaryDBURL.path) else {
+    private nonisolated static func loadConversationMetadata(dbURL: URL = TokenStore.summaryDBURL) -> (titles: [String: String], parents: [String: String], error: String?) {
+        let resolvedDB = dbURL.resolvingSymlinksInPath()
+        guard FileManager.default.fileExists(atPath: resolvedDB.path) else {
             return ([:], [:], nil)
         }
         let proc = Process()
@@ -723,7 +738,7 @@ final class TokenStore: ObservableObject {
             "-cmd", ".timeout 5000",
             "-cmd", "PRAGMA query_only = ON;",
             "-json",
-            summaryDBURL.path,
+            resolvedDB.path,
             "SELECT conversation_id, title, parent_conversation_id FROM conversation_summaries;"
         ]
         let pipe = Pipe()
@@ -981,8 +996,9 @@ final class TokenStore: ObservableObject {
 
     private nonisolated static func loadRemoteDeviceSnapshots(excluding selfDeviceId: String) -> [DeviceTokenSnapshot] {
         let fm = FileManager.default
+        let resolvedDir = SyncConfigStore.devicesDirURL.resolvingSymlinksInPath()
         guard let urls = try? fm.contentsOfDirectory(
-            at: SyncConfigStore.devicesDirURL,
+            at: resolvedDir,
             includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles]
         ) else {

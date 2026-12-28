@@ -19,14 +19,16 @@
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.7.0</string>
+  <string>1.7.1</string>
   <key>CFBundleVersion</key>
-  <string>16</string>
+  <string>17</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>LSUIElement</key>
   <true/>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>AgyDock 需要访问外置存储卷，以读取软链接至外置硬盘的 Antigravity 对话日志目录。</string>
 </dict>
 </plist>

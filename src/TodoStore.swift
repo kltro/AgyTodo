@@ -316,8 +316,9 @@ final class TodoStore: ObservableObject {
             return
         }
 
+        let resolvedDataPath = Self.dataFileURL.resolvingSymlinksInPath().path
         let currentSig: (mtime: TimeInterval, size: UInt64)?
-        if let attrs = try? FileManager.default.attributesOfItem(atPath: path) {
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: resolvedDataPath) {
             let size = (attrs[.size] as? NSNumber)?.uint64Value ?? 0
             let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
             currentSig = (mtime, size)
@@ -363,7 +364,7 @@ final class TodoStore: ObservableObject {
             try? encoded.write(to: Self.dataFileURL, options: .atomic)
             try? FileManager.default.removeItem(at: tmpURL)
         }
-        if let attrs = try? FileManager.default.attributesOfItem(atPath: Self.dataFileURL.path) {
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: Self.dataFileURL.resolvingSymlinksInPath().path) {
             let size = (attrs[.size] as? NSNumber)?.uint64Value ?? 0
             let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
             lastFileSignature = (mtime, size)

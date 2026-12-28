@@ -352,7 +352,7 @@ def parse_transcript_file(path: Path) -> dict[str, dict]:
 
 
 def load_conversation_metadata() -> tuple[dict[str, str], dict[str, str]]:
-    db = summary_db_file()
+    db = summary_db_file().resolve()
     if not db.exists():
         return {}, {}
     titles: dict[str, str] = {}
@@ -386,13 +386,16 @@ def scan_local_tokens(force_full: bool = False) -> tuple[dict[str, dict], dict[s
     rescanned = 0
     changed = force_full
 
-    bdir = brain_dir()
-    if bdir.exists():
+    bdir = brain_dir().resolve()
+    if bdir.exists() and bdir.is_dir():
         for entry in bdir.iterdir():
-            if not entry.is_dir() or entry.name.startswith("."):
+            if entry.name.startswith("."):
+                continue
+            resolved_entry = entry.resolve()
+            if not resolved_entry.is_dir():
                 continue
             conv_id = entry.name
-            log_path = entry / ".system_generated" / "logs" / "transcript.jsonl"
+            log_path = (resolved_entry / ".system_generated" / "logs" / "transcript.jsonl").resolve()
             if not log_path.is_file():
                 continue
             st = log_path.stat()
