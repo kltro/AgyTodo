@@ -752,6 +752,44 @@ struct AgyDockRootView: View {
                 }
             )
 
+            if syncManager.config.enabled || store.hasRemoteTodos || !store.showRemoteTodos {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.14)) {
+                        store.showRemoteTodos.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 3.5) {
+                        Image(systemName: store.showRemoteTodos ? "desktopcomputer" : "laptopcomputer")
+                            .font(.system(size: 9.5, weight: .semibold))
+                        Text(store.showRemoteTodos ? "全设备" : "仅本机")
+                            .dockFont(10, weight: .medium, maxScale: 1.12)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .foregroundStyle(store.showRemoteTodos ? Color.secondary : Color.accentColor)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4.5)
+                    .background(
+                        Capsule()
+                            .fill(store.showRemoteTodos ? Color.primary.opacity(0.06) : Color.accentColor.opacity(0.18))
+                    )
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(store.showRemoteTodos ? Color.clear : Color.accentColor.opacity(0.45), lineWidth: 0.7)
+                    )
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .fixedSize(horizontal: true, vertical: false)
+                .help(
+                    store.showRemoteTodos
+                        ? (store.remoteItemCount > 0
+                            ? "当前显示全部设备待办（含 \(store.remoteItemCount) 条其他设备待办），点击切换为仅本机"
+                            : "当前显示全部设备待办，点击切换为仅本机")
+                        : "当前仅显示本机待办（已隐藏 \(store.remoteItemCount) 条其他设备待办），点击显示全部设备"
+                )
+            }
+
             Button {
                 showingProjectPicker.toggle()
             } label: {
@@ -896,9 +934,21 @@ struct AgyDockRootView: View {
                         Image(systemName: "checkmark.seal")
                             .font(.system(size: 28))
                             .foregroundStyle(.tertiary)
-                        Text(store.showCompleted ? "暂无待办记录" : "当前筛选下所有待办均已完成")
-                            .dockFont(12.5)
-                            .foregroundStyle(.secondary)
+                        if !store.showRemoteTodos && store.remoteItemCount > 0 {
+                            Text("暂无本机待办（已隐藏 \(store.remoteItemCount) 条其他设备待办）")
+                                .dockFont(12.5)
+                                .foregroundStyle(.secondary)
+                            Button("显示全部设备") {
+                                store.showRemoteTodos = true
+                            }
+                            .dockFont(11)
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        } else {
+                            Text(store.showCompleted ? "暂无待办记录" : "当前筛选下所有待办均已完成")
+                                .dockFont(12.5)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 48)
@@ -908,9 +958,28 @@ struct AgyDockRootView: View {
         }
     }
 
+    private func resolvedDeviceName(for item: TodoItem) -> String {
+        let devId = item.sourceDeviceId.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !devId.isEmpty {
+            if devId == syncManager.config.deviceId, !syncManager.config.deviceName.isEmpty {
+                return syncManager.config.deviceName
+            }
+            if let dev = tokenStore.availableDevices.first(where: { $0.id == devId }), !dev.name.isEmpty {
+                return dev.name
+            }
+        }
+        if !item.sourceDeviceName.isEmpty {
+            return item.sourceDeviceName
+        }
+        return devId.isEmpty ? "其他设备" : devId
+    }
+
     private func todoCard(_ item: TodoItem) -> some View {
         let isExpanded = expandedIDs.contains(item.id)
         let isNotesExpanded = notesExpandedIDs.contains(item.id)
+        let isLocal = store.isLocalItem(item)
+        let devName = isLocal ? "" : resolvedDeviceName(for: item)
+        let devIcon = item.sourceDeviceId.lowercased().hasPrefix("win-") ? "pc" : "desktopcomputer"
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
@@ -955,6 +1024,21 @@ struct AgyDockRootView: View {
                                     .monospacedDigit()
                                     .foregroundStyle(.secondary)
                             }
+
+                            if !isLocal {
+                                HStack(spacing: 3) {
+                                    Image(systemName: devIcon)
+                                        .font(.system(size: 9, weight: .semibold))
+                                    Text(devName)
+                                        .lineLimit(1)
+                                }
+                                .dockFont(10, weight: .medium)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Color.primary.opacity(0.07))
+                                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            }
                         }
                         .contentShape(Rectangle())
                         .onTapGesture {
@@ -964,7 +1048,7 @@ struct AgyDockRootView: View {
                         if !item.conversationTitle.isEmpty {
                             if !item.conversationId.isEmpty {
                                 Button {
-                                    store.jumpToConversation(item: item)
+                                    store.jumpToConversation(item: item, resolvedDeviceName: devName)
                                 } label: {
                                     HStack(spacing: 2) {
                                         Text(item.conversationTitle)
@@ -981,7 +1065,7 @@ struct AgyDockRootView: View {
                                     .contentShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                                 }
                                 .buttonStyle(.plain)
-                                .help("点击复制并切到 Antigravity：\(item.conversationTitle)")
+                                .help(isLocal ? "点击复制并切到 Antigravity：\(item.conversationTitle)" : "点击复制（来自设备：\(devName)）")
                             } else {
                                 Text(item.conversationTitle)
                                     .dockFont(10.5)
@@ -1004,7 +1088,7 @@ struct AgyDockRootView: View {
 
                 if !item.conversationId.isEmpty {
                     Button {
-                        store.jumpToConversation(item: item)
+                        store.jumpToConversation(item: item, resolvedDeviceName: devName)
                     } label: {
                         Image(systemName: "arrow.up.forward.app")
                             .font(.system(size: 12.5))
@@ -1015,7 +1099,11 @@ struct AgyDockRootView: View {
                             .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
                     .buttonStyle(.plain)
-                    .help("回原对话：\(item.conversationTitle.isEmpty ? item.conversationId : item.conversationTitle)")
+                    .help(
+                        isLocal
+                            ? "回原对话：\(item.conversationTitle.isEmpty ? item.conversationId : item.conversationTitle)"
+                            : "复制对话标题（来源设备：\(devName)）"
+                    )
                 }
 
                 Button {
@@ -1125,9 +1213,9 @@ struct AgyDockRootView: View {
                 HStack(spacing: 10) {
                     if !item.conversationId.isEmpty {
                         Button {
-                            store.jumpToConversation(item: item)
+                            store.jumpToConversation(item: item, resolvedDeviceName: devName)
                         } label: {
-                            Label("回原对话", systemImage: "arrow.up.forward.app")
+                            Label(isLocal ? "回原对话" : "复制对话", systemImage: "arrow.up.forward.app")
                                 .dockFont(11, weight: .medium)
                         }
                         .buttonStyle(.borderedProminent)
@@ -1209,6 +1297,43 @@ struct AgyDockRootView: View {
             }
             .toggleStyle(.switch)
             .controlSize(.small)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Toggle(isOn: Binding(
+                    get: { syncManager.config.syncTodos },
+                    set: { enabled in
+                        syncManager.setSyncTodos(enabled)
+                    }
+                )) {
+                    Text("同步待办事项")
+                        .dockFont(11.5)
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .disabled(!syncManager.config.enabled)
+
+                Text("关闭后仅同步 Token 用量，不上传也不拉取待办")
+                    .dockFont(10)
+                    .foregroundStyle(.secondary)
+            }
+            .opacity(syncManager.config.enabled ? 1.0 : 0.5)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Toggle(isOn: $store.showRemoteTodos) {
+                    Text("待办页显示其他设备待办")
+                        .dockFont(11.5)
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+
+                Text(
+                    store.remoteItemCount > 0
+                        ? "当前包含 \(store.remoteItemCount) 条其他设备待办（关闭后仅看本机）"
+                        : "关闭后即使云端已合并，界面也只显示本机待办"
+                )
+                .dockFont(10)
+                .foregroundStyle(.secondary)
+            }
 
             HStack(spacing: 6) {
                 Circle()

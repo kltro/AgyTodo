@@ -13,6 +13,7 @@ final class TodoStore: ObservableObject {
     static let activeOpacityKey = "AgyTodoActiveOpacity"
     static let fontScaleKey = "AgyDockFontScale"
     static let fontChoiceKey = "AgyDockFontChoice"
+    static let showRemoteTodosKey = "AgyDockShowRemoteTodos"
 
     static let installedFontFamilies: [String] = {
         NSFontManager.shared.availableFontFamilies.sorted {
@@ -91,11 +92,29 @@ final class TodoStore: ObservableObject {
         }
     }
     @Published var fontChoice: String
+    @Published var currentDeviceId: String = "" {
+        didSet {
+            if oldValue != currentDeviceId {
+                rebuildDerivedCache()
+                onCountChanged?(openCount)
+            }
+        }
+    }
+    @Published var showRemoteTodos: Bool {
+        didSet {
+            UserDefaults.standard.set(showRemoteTodos, forKey: Self.showRemoteTodosKey)
+            rebuildDerivedCache()
+            onCountChanged?(openCount)
+        }
+    }
     @Published var activeSection: DockSection = .todo
     @Published var isVisuallyActive: Bool = false
 
     private(set) var projects: [String] = []
     private(set) var openCount: Int = 0
+    private(set) var remoteItemCount: Int = 0
+    private(set) var remoteOpenCount: Int = 0
+    var hasRemoteTodos: Bool { remoteItemCount > 0 }
     private var openCountByProject: [String: Int] = [:]
     private var visibleItemsByProject: [String: [TodoItem]] = [:]
 
@@ -144,6 +163,12 @@ final class TodoStore: ObservableObject {
         } else {
             fontChoice = DockFontPreset.system.rawValue
         }
+        if defaults.object(forKey: Self.showRemoteTodosKey) != nil {
+            showRemoteTodos = defaults.bool(forKey: Self.showRemoteTodosKey)
+        } else {
+            showRemoteTodos = true
+        }
+        currentDeviceId = SyncConfigStore.loadOrCreate().deviceId
         ensureStorageDirectory()
         reloadFromDisk()
         startDirectoryWatcher()
@@ -191,14 +216,35 @@ final class TodoStore: ObservableObject {
         visibleItemsByProject[project] ?? []
     }
 
+    func isLocalItem(_ item: TodoItem) -> Bool {
+        let devId = item.sourceDeviceId.trimmingCharacters(in: .whitespacesAndNewlines)
+        if devId.isEmpty || currentDeviceId.isEmpty {
+            return true
+        }
+        return devId == currentDeviceId
+    }
+
     private func rebuildDerivedCache() {
+        var totalRemote = 0
+        var openRemote = 0
+        for item in items where !isLocalItem(item) {
+            totalRemote += 1
+            if !item.completed {
+                openRemote += 1
+            }
+        }
+        remoteItemCount = totalRemote
+        remoteOpenCount = openRemote
+
+        let displayPool = showRemoteTodos ? items : items.filter { isLocalItem($0) }
+
         var seenProjects = Set<String>()
         var orderedProjects: [String] = []
         var totalOpen = 0
         var counts: [String: Int] = [:]
         var groupedVisible: [String: [TodoItem]] = [:]
 
-        for item in items {
+        for item in displayPool {
             if seenProjects.insert(item.project).inserted {
                 orderedProjects.append(item.project)
             }
@@ -361,7 +407,7 @@ final class TodoStore: ObservableObject {
 
     private func nextItemID() -> String {
         let syncCfg = SyncConfigStore.loadOrCreate()
-        if syncCfg.enabled, !syncCfg.deviceId.isEmpty {
+        if syncCfg.enabled && syncCfg.syncTodos && !syncCfg.deviceId.isEmpty {
             let tag = SyncConfigStore.shortDeviceTag(for: syncCfg.deviceId)
             let prefix = "todo-\(tag)-"
             var maxNum = 0
@@ -428,6 +474,7 @@ final class TodoStore: ObservableObject {
             .enumerated()
             .map { ChecklistItem(id: "c\($0.offset + 1)", text: $0.element, done: false) }
 
+        let syncCfg = SyncConfigStore.loadOrCreate()
         let newItem = TodoItem(
             id: nextItemID(),
             project: trimmedProject,
@@ -441,6 +488,8 @@ final class TodoStore: ObservableObject {
             conversationTitle: conversationTitle.trimmingCharacters(in: .whitespacesAndNewlines),
             externalLinks: [],
             tags: [],
+            sourceDeviceId: syncCfg.deviceId,
+            sourceDeviceName: syncCfg.deviceName,
             createdAt: now,
             updatedAt: now
         )
@@ -496,8 +545,15 @@ final class TodoStore: ObservableObject {
         onLocalTodoMutated?()
     }
 
-    func jumpToConversation(item: TodoItem) {
-        jumpToConversation(conversationId: item.conversationId, conversationTitle: item.conversationTitle)
+    func jumpToConversation(item: TodoItem, resolvedDeviceName: String? = nil) {
+        let isLocal = isLocalItem(item)
+        let devName = (resolvedDeviceName?.isEmpty == false) ? (resolvedDeviceName ?? "") : item.sourceDeviceName
+        jumpToConversation(
+            conversationId: item.conversationId,
+            conversationTitle: item.conversationTitle,
+            sourceDeviceName: devName,
+            isLocal: isLocal
+        )
     }
 
     func jumpToConversation(

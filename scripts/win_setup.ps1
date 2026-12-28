@@ -1,7 +1,8 @@
 ﻿param(
     [string]$Remote = "gdrive:AgyDockSync",
     [string]$DeviceName = $env:COMPUTERNAME,
-    [switch]$RegisterScheduledTask
+    [switch]$RegisterScheduledTask,
+    [switch]$NoSyncTodos
 )
 
 $ErrorActionPreference = "Stop"
@@ -40,8 +41,12 @@ if ($remotes -notcontains $remotePrefix) {
 }
 
 # 4. 初始化配置并执行首次同步
-& $pythonCmd.Source $SyncPy init --remote $Remote --name $DeviceName --enable
-& $pythonCmd.Source $SyncPy sync --enable
+$syncArgs = @("--remote", $Remote, "--name", $DeviceName, "--enable")
+if ($NoSyncTodos) {
+    $syncArgs += "--no-sync-todos"
+}
+& $pythonCmd.Source $SyncPy init @syncArgs
+& $pythonCmd.Source $SyncPy sync @syncArgs
 
 # 5. 可选：仅当显式传入 -RegisterScheduledTask 时才注册 Windows 定时同步任务
 if ($RegisterScheduledTask) {
@@ -52,6 +57,7 @@ if ($RegisterScheduledTask) {
     Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
     Write-Host "已注册 Windows 计划任务 '$taskName'（每 5 分钟自动同步一次）。" -ForegroundColor Green
 } else {
-    Write-Host "同步已完成。可随时运行：`"$($pythonCmd.Source)`" `"$SyncPy`" sync / stats / todos" -ForegroundColor Green
+    Write-Host "同步已完成。可随时运行：`"$($pythonCmd.Source)`" `"$SyncPy`" sync / todos [--local-only] / stats" -ForegroundColor Green
+    Write-Host "如需仅同步 Token（不同步待办），可加参数 -NoSyncTodos 或运行 agy_sync.py sync --no-sync-todos。" -ForegroundColor Gray
     Write-Host "如需开启每 5 分钟后台定时同步，可附加参数 -RegisterScheduledTask 重新运行本脚本。" -ForegroundColor Gray
 }

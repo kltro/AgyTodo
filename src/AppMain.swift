@@ -138,6 +138,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let syncItem = NSMenuItem(title: syncTitle, action: #selector(menuSyncNow), keyEquivalent: "")
         syncItem.isEnabled = !syncManager.isSyncing
         menu.addItem(syncItem)
+        let remoteTodoItem = NSMenuItem(title: "待办页显示其他设备待办", action: #selector(menuToggleShowRemoteTodos), keyEquivalent: "")
+        remoteTodoItem.state = store.showRemoteTodos ? .on : .off
+        menu.addItem(remoteTodoItem)
         menu.addItem(NSMenuItem(title: "重置外观设置（透明度 / 字号 / 字体）", action: #selector(menuResetOpacity), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "打开数据目录 (~/.gemini/todo)", action: #selector(menuOpenDataDir), keyEquivalent: ""))
         menu.addItem(.separator())
@@ -165,6 +168,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func menuSyncNow() {
         syncManager.syncNow(force: true)
+    }
+
+    @objc private func menuToggleShowRemoteTodos() {
+        store.showRemoteTodos.toggle()
     }
 
     @objc private func menuSelectMode(_ sender: NSMenuItem) {

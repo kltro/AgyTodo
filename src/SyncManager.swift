@@ -4,9 +4,41 @@ import SwiftUI
 
 struct SyncConfig: Codable, Equatable, Sendable {
     var enabled: Bool = false
+    var syncTodos: Bool = true
     var remote: String = "gdrive:AgyDockSync"
     var deviceId: String = ""
     var deviceName: String = ""
+
+    enum CodingKeys: String, CodingKey {
+        case enabled
+        case syncTodos
+        case remote
+        case deviceId
+        case deviceName
+    }
+
+    init(
+        enabled: Bool = false,
+        syncTodos: Bool = true,
+        remote: String = "gdrive:AgyDockSync",
+        deviceId: String = "",
+        deviceName: String = ""
+    ) {
+        self.enabled = enabled
+        self.syncTodos = syncTodos
+        self.remote = remote
+        self.deviceId = deviceId
+        self.deviceName = deviceName
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        syncTodos = try container.decodeIfPresent(Bool.self, forKey: .syncTodos) ?? true
+        remote = try container.decodeIfPresent(String.self, forKey: .remote) ?? "gdrive:AgyDockSync"
+        deviceId = try container.decodeIfPresent(String.self, forKey: .deviceId) ?? ""
+        deviceName = try container.decodeIfPresent(String.self, forKey: .deviceName) ?? ""
+    }
 
     static func defaultDeviceName() -> String {
         let raw = Host.current().localizedName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -93,6 +125,7 @@ enum SyncConfigStore {
 
         let created = SyncConfig(
             enabled: false,
+            syncTodos: true,
             remote: "gdrive:AgyDockSync",
             deviceId: SyncConfig.generateDeviceID(),
             deviceName: SyncConfig.defaultDeviceName()
@@ -133,7 +166,9 @@ enum TodoSyncMerger {
     nonisolated static func merge(
         localItems: [TodoItem],
         localTombstones: [String: String],
-        remoteSnapshots: [DeviceTodoSnapshot]
+        remoteSnapshots: [DeviceTodoSnapshot],
+        localDeviceId: String = "",
+        localDeviceName: String = ""
     ) -> TodoMergeResult {
         var mergedTombstones = localTombstones
         for snap in remoteSnapshots {
@@ -148,24 +183,112 @@ enum TodoSyncMerger {
             }
         }
 
+        // 建立短 tag -> (deviceId, deviceName) 与 deviceId -> 最新 deviceName 映射
+        var tagToDevice: [String: (id: String, name: String)] = [:]
+        var latestNameByDeviceId: [String: (updatedAt: String, name: String)] = [:]
+
+        for snap in remoteSnapshots {
+            let devId = snap.deviceId.trimmingCharacters(in: .whitespacesAndNewlines)
+            let devName = snap.deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !devId.isEmpty {
+                let tag = SyncConfigStore.shortDeviceTag(for: devId)
+                if !tag.isEmpty {
+                    tagToDevice[tag] = (devId, devName)
+                }
+                if !devName.isEmpty {
+                    if let prev = latestNameByDeviceId[devId] {
+                        if snap.updatedAt >= prev.updatedAt {
+                            latestNameByDeviceId[devId] = (snap.updatedAt, devName)
+                        }
+                    } else {
+                        latestNameByDeviceId[devId] = (snap.updatedAt, devName)
+                    }
+                }
+            }
+        }
+
+        let trimmedLocalId = localDeviceId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedLocalName = localDeviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedLocalId.isEmpty {
+            let tag = SyncConfigStore.shortDeviceTag(for: trimmedLocalId)
+            if !tag.isEmpty {
+                tagToDevice[tag] = (trimmedLocalId, trimmedLocalName)
+            }
+            if !trimmedLocalName.isEmpty {
+                // 本机当前配置名称具有最高权威优先级
+                latestNameByDeviceId[trimmedLocalId] = ("9999-99-99T99:99:99Z", trimmedLocalName)
+            }
+        }
+
+        func inferSourceFromID(_ itemId: String) -> (id: String, name: String)? {
+            guard itemId.hasPrefix("todo-") else { return nil }
+            let rest = itemId.dropFirst(5)
+            guard let dashIdx = rest.firstIndex(of: "-") else { return nil }
+            let tag = String(rest[..<dashIdx]).lowercased()
+            let seqPart = rest[rest.index(after: dashIdx)...]
+            guard !tag.isEmpty, !seqPart.isEmpty, seqPart.allSatisfy(\.isNumber) else { return nil }
+            return tagToDevice[tag]
+        }
+
+        let localIdSet = Set(localItems.map(\.id))
+        var remoteIdSet = Set<String>()
+        for snap in remoteSnapshots {
+            for item in snap.items {
+                remoteIdSet.insert(item.id)
+            }
+        }
+
         struct Candidate {
             var item: TodoItem
             var sourceDeviceId: String
         }
 
         var bestById: [String: Candidate] = [:]
-        for item in localItems {
-            bestById[item.id] = Candidate(item: item, sourceDeviceId: "")
+        for var item in localItems {
+            if item.sourceDeviceId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if let inferred = inferSourceFromID(item.id) {
+                    item.sourceDeviceId = inferred.id
+                    if item.sourceDeviceName.isEmpty {
+                        item.sourceDeviceName = inferred.name
+                    }
+                } else if !remoteIdSet.contains(item.id), !trimmedLocalId.isEmpty {
+                    item.sourceDeviceId = trimmedLocalId
+                    item.sourceDeviceName = trimmedLocalName
+                }
+            }
+            bestById[item.id] = Candidate(item: item, sourceDeviceId: trimmedLocalId)
         }
 
         for snap in remoteSnapshots {
-            for item in snap.items {
+            let snapDevId = snap.deviceId.trimmingCharacters(in: .whitespacesAndNewlines)
+            let snapDevName = snap.deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+            for var item in snap.items {
+                if item.sourceDeviceId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    if let inferred = inferSourceFromID(item.id) {
+                        item.sourceDeviceId = inferred.id
+                        if item.sourceDeviceName.isEmpty {
+                            item.sourceDeviceName = inferred.name
+                        }
+                    } else if !localIdSet.contains(item.id), !snapDevId.isEmpty {
+                        item.sourceDeviceId = snapDevId
+                        item.sourceDeviceName = snapDevName
+                    }
+                }
                 if let existing = bestById[item.id] {
-                    if isNewerCandidate(item: item, sourceDeviceId: snap.deviceId, than: existing.item, existingDeviceId: existing.sourceDeviceId) {
-                        bestById[item.id] = Candidate(item: item, sourceDeviceId: snap.deviceId)
+                    if isNewerCandidate(item: item, sourceDeviceId: snapDevId, than: existing.item, existingDeviceId: existing.sourceDeviceId) {
+                        if item.sourceDeviceId.isEmpty, !existing.item.sourceDeviceId.isEmpty {
+                            item.sourceDeviceId = existing.item.sourceDeviceId
+                            item.sourceDeviceName = existing.item.sourceDeviceName
+                        }
+                        bestById[item.id] = Candidate(item: item, sourceDeviceId: snapDevId)
+                    } else if existing.item.sourceDeviceId.isEmpty, !item.sourceDeviceId.isEmpty {
+                        var patched = existing.item
+                        patched.sourceDeviceId = item.sourceDeviceId
+                        patched.sourceDeviceName = item.sourceDeviceName
+                        bestById[item.id] = Candidate(item: patched, sourceDeviceId: existing.sourceDeviceId)
                     }
                 } else {
-                    bestById[item.id] = Candidate(item: item, sourceDeviceId: snap.deviceId)
+                    bestById[item.id] = Candidate(item: item, sourceDeviceId: snapDevId)
                 }
             }
         }
@@ -175,7 +298,13 @@ enum TodoSyncMerger {
             if let deletedAt = mergedTombstones[id], deletedAt >= cand.item.updatedAt {
                 continue
             }
-            finalItems.append(cand.item)
+            var item = cand.item
+            if !item.sourceDeviceId.isEmpty,
+               let latest = latestNameByDeviceId[item.sourceDeviceId],
+               !latest.name.isEmpty {
+                item.sourceDeviceName = latest.name
+            }
+            finalItems.append(item)
         }
 
         finalItems.sort { a, b in
@@ -204,7 +333,12 @@ enum TodoSyncMerger {
         if item.completed != existing.completed {
             return item.completed && !existing.completed
         }
-        return sourceDeviceId > existingDeviceId
+        if item.sourceDeviceId.isEmpty != existing.sourceDeviceId.isEmpty {
+            return !item.sourceDeviceId.isEmpty
+        }
+        let lhs = item.sourceDeviceId.isEmpty ? sourceDeviceId : item.sourceDeviceId
+        let rhs = existing.sourceDeviceId.isEmpty ? existingDeviceId : existing.sourceDeviceId
+        return lhs > rhs
     }
 }
 
@@ -231,6 +365,7 @@ final class SyncManager: ObservableObject {
     func bind(todoStore: TodoStore, tokenStore: TokenStore) {
         self.boundTodoStore = todoStore
         self.boundTokenStore = tokenStore
+        todoStore.currentDeviceId = config.deviceId
     }
 
     func refreshRcloneEnvironment() {
@@ -248,7 +383,12 @@ final class SyncManager: ObservableObject {
         }
     }
 
-    func saveConfigAndSyncIfEnabled() {
+    func setSyncTodos(_ enabled: Bool) {
+        config.syncTodos = enabled
+        saveConfigAndSyncIfEnabled(triggerSyncIfEnabled: enabled)
+    }
+
+    func saveConfigAndSyncIfEnabled(triggerSyncIfEnabled: Bool = true) {
         config.remote = config.remote.trimmingCharacters(in: .whitespacesAndNewlines)
         if config.remote.isEmpty {
             config.remote = "gdrive:AgyDockSync"
@@ -258,7 +398,8 @@ final class SyncManager: ObservableObject {
             config.deviceName = SyncConfig.defaultDeviceName()
         }
         SyncConfigStore.save(config)
-        if config.enabled {
+        boundTodoStore?.currentDeviceId = config.deviceId
+        if config.enabled && triggerSyncIfEnabled {
             syncNow(force: true)
         } else {
             boundTokenStore?.reloadRemoteDeviceSnapshots()
@@ -278,7 +419,7 @@ final class SyncManager: ObservableObject {
     }
 
     func markLocalTodoMutated() {
-        guard config.enabled else { return }
+        guard config.enabled && config.syncTodos else { return }
         syncNow(force: true)
     }
 
@@ -362,22 +503,8 @@ final class SyncManager: ObservableObject {
         let remoteBase = config.remote.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
 
         let localTokenURL = SyncConfigStore.devicesDirURL.appendingPathComponent("\(config.deviceId).json")
-        let localTodoURL = SyncConfigStore.todosDirURL.appendingPathComponent("\(config.deviceId).json")
-
-        let nowISO = Date().ISO8601Format()
-        let localTodoSnapshot = DeviceTodoSnapshot(
-            version: 1,
-            deviceId: config.deviceId,
-            deviceName: config.deviceName,
-            platform: "macOS",
-            updatedAt: nowISO,
-            items: localItems,
-            tombstones: localTombstones
-        )
-
-        guard writeJSONAtomically(localTokenSnapshot, to: localTokenURL),
-              writeJSONAtomically(localTodoSnapshot, to: localTodoURL) else {
-            return SyncOutcome(mergeResult: nil, error: "写入本地同步快照失败")
+        guard writeJSONAtomically(localTokenSnapshot, to: localTokenURL) else {
+            return SyncOutcome(mergeResult: nil, error: "写入本地 Token 快照失败")
         }
 
         // 1. 上传本机 Token 快照
@@ -394,6 +521,26 @@ final class SyncManager: ObservableObject {
             args: ["copy", "\(remoteBase)/devices", SyncConfigStore.devicesDirURL.path, "--exclude", "\(config.deviceId).json"]
         ) {
             return SyncOutcome(mergeResult: nil, error: err)
+        }
+
+        // 若关闭了待办同步，仅同步 Token 用量后直接返回
+        if !config.syncTodos {
+            return SyncOutcome(mergeResult: nil, error: nil)
+        }
+
+        let localTodoURL = SyncConfigStore.todosDirURL.appendingPathComponent("\(config.deviceId).json")
+        let nowISO = Date().ISO8601Format()
+        let localTodoSnapshot = DeviceTodoSnapshot(
+            version: 1,
+            deviceId: config.deviceId,
+            deviceName: config.deviceName,
+            platform: "macOS",
+            updatedAt: nowISO,
+            items: localItems,
+            tombstones: localTombstones
+        )
+        guard writeJSONAtomically(localTodoSnapshot, to: localTodoURL) else {
+            return SyncOutcome(mergeResult: nil, error: "写入本地待办快照失败")
         }
 
         // 3. 上传本机待办快照
@@ -417,7 +564,9 @@ final class SyncManager: ObservableObject {
         let mergeResult = TodoSyncMerger.merge(
             localItems: localItems,
             localTombstones: localTombstones,
-            remoteSnapshots: remoteTodos
+            remoteSnapshots: remoteTodos,
+            localDeviceId: config.deviceId,
+            localDeviceName: config.deviceName
         )
 
         // 如果合并产生更新，回写云端我方待办终态快照，便于其余设备下次直取

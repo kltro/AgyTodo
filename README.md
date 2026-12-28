@@ -16,7 +16,7 @@
   - **贴桌面层（默认）**：固定在桌面壁纸之上、普通应用窗口之下，不可拖动误触；平时淡化至可自定义透明度，鼠标悬停或点击时平滑切换至实底清晰状态。
   - **始终置顶 / 普通窗口**：支持一键在三种窗口层级间切换；在非贴桌面层模式下可自由拖动位置与缩放窗口尺寸，位置与模式自动持久化记忆。
 - **双态透明度与字体字号实时调节**：顶栏设置弹窗支持分别调节「贴桌面静置透明度」与「点击 / 窗口透明度」（拖动实时预览），并支持 `85%–125%` 字号缩放以及 4 档内置风格（系统 / 圆润 / 衬线 / 等宽）或本机已安装字体切换。
-- **跨设备双向云同步（2 Mac + Windows · Google Drive + rclone）**：采用「一机一文件」零冲突结构同步 Token 快照与待办（基于 `updatedAt` LWW + Tombstone 软删除合并），AgyDock 支持合并全部设备用量并按设备切换查看，配套跨平台 `scripts/agy_sync.py` 与 Windows 引导脚本。
+- **跨设备双向云同步（2 Mac + Windows · Google Drive + rclone）**：采用「一机一文件」零冲突结构同步 Token 快照与待办（基于 `updatedAt` LWW + Tombstone 软删除合并），AgyDock 支持合并全部设备用量并按设备切换查看；支持独立开关控制 **「同步待办事项」**（可仅同步 Token）与 **「仅本机 / 全设备」待办显示切换**（卡片标注来源设备），配套跨平台 `scripts/agy_sync.py` 与 Windows 引导脚本。
 - **按项目独立归档**：顶部动态生成各项目标签页，支持在「全部」下按项目分块展示，避免不同仓库/项目的待办混杂。
 - **可勾选验收清单与技术备注**：每张待办卡片支持展开查看背景、`checklist` 逐项勾选、外链打开及等宽字体技术路径备注。
 - **一键回原对话（零辅助功能权限）**：点击卡片上的「↗ 回对话」按钮，自动复制原对话标题并激活 Antigravity 窗口，按 `⌘K` 粘贴回车即可定位。
@@ -66,9 +66,10 @@ chmod +x scripts/build.sh
 # 查看各项目待办统计
 ./bin/agy-todo projects
 
-# 按项目分组查看未完成待办（加 --all 包含已完成，--json 输出原始 JSON）
+# 按项目 / 来源设备查看未完成待办（加 --all 包含已完成，--local-only 仅本机，--json 输出原始 JSON）
 ./bin/agy-todo list
 ./bin/agy-todo list --project "my_project"
+./bin/agy-todo list --local-only
 
 # 新增待办（默认同项目未完成标题防重）
 ./bin/agy-todo add \
@@ -101,12 +102,16 @@ chmod +x scripts/build.sh
 1. **安装并授权 `rclone`**（每台机器首次执行一次，远端名建议统一为 `gdrive`）：
    - Mac：`brew install rclone && rclone config`
    - Windows：`winget install Rclone.Rclone` 后运行 `rclone config`（或直接运行 `scripts/win_setup.ps1`）
-2. **Mac 端启用**：打开 AgyDock 顶栏右上角设置弹窗 → 切换到 **「云同步」** → 填写设备显示名 → 打开 **「启用 Google Drive 多机同步」** 并点击 **「立即同步」**。
+2. **Mac 端启用与待办显示控制**：打开 AgyDock 顶栏右上角设置弹窗 → 切换到 **「云同步」** → 填写设备显示名 → 打开 **「启用 Google Drive 多机同步」** 并点击 **「立即同步」**；可按需独立开关 **「同步待办事项」**（关闭则只同步 Token）以及在待办页顶栏一键切换 **「全设备 / 仅本机」**（非本机待办自动标注来源设备）。
 3. **Windows 端接入**：同步仓库代码后执行：
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts\win_setup.ps1
-   # 查看统一待办与多机统计
+   # 如希望 Windows 只同步 Token、不拉取/上传待办，可加上 -NoSyncTodos：
+   # powershell -ExecutionPolicy Bypass -File scripts\win_setup.ps1 -NoSyncTodos
+
+   # 查看统一待办（--local-only 只看本机）与多机统计
    python scripts\agy_sync.py todos
+   python scripts\agy_sync.py todos --local-only
    python scripts\agy_sync.py stats --days 7
    ```
 

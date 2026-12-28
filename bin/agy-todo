@@ -74,7 +74,7 @@ def load_sync_config() -> dict:
 
 def next_id(items: list[dict], tombstones: dict | None = None) -> str:
     cfg = load_sync_config()
-    if cfg.get("enabled") and cfg.get("deviceId"):
+    if cfg.get("enabled") and cfg.get("syncTodos", True) and cfg.get("deviceId"):
         alnum = "".join(ch for ch in str(cfg["deviceId"]) if ch.isalnum())
         tag = alnum[-4:].lower()
         prefix = f"todo-{tag}-"
@@ -111,7 +111,14 @@ def find_item(items: list[dict], item_id: str) -> dict | None:
     return None
 
 
-def print_human(items: list[dict]) -> None:
+def is_local_item(item: dict, current_device_id: str) -> bool:
+    dev_id = str(item.get("sourceDeviceId") or "").strip()
+    if not dev_id or not current_device_id:
+        return True
+    return dev_id == current_device_id
+
+
+def print_human(items: list[dict], current_device_id: str = "") -> None:
     if not items:
         print("（当前无匹配的待办事项）")
         return
@@ -138,7 +145,11 @@ def print_human(items: list[dict]) -> None:
             if checks:
                 done_cnt = sum(1 for c in checks if c.get("done"))
                 check_info = f" ({done_cnt}/{len(checks)})"
-            print(f"  {idx}. {mark} {prio_tag}{item.get('title', '')}{check_info}  [{item.get('id')}]")
+            dev_tag = ""
+            if not is_local_item(item, current_device_id):
+                dev_label = str(item.get("sourceDeviceName") or item.get("sourceDeviceId") or "其他设备").strip()
+                dev_tag = f" [{dev_label}]"
+            print(f"  {idx}. {mark} {prio_tag}{item.get('title', '')}{check_info}  [{item.get('id')}]{dev_tag}")
             if item.get("conversationId"):
                 title = item.get("conversationTitle") or "原对话"
                 print(f"     对话：{title} (conversation://{item['conversationId']})")
@@ -157,16 +168,27 @@ def parse_links(raw_links: list[str]) -> list[dict]:
 
 def cmd_list(args: argparse.Namespace) -> int:
     data = load_data()
+    cfg = load_sync_config()
+    current_device_id = str(cfg.get("deviceId") or "").strip()
     items = data["items"]
     if args.project:
         target = args.project.strip().lower()
         items = [i for i in items if (i.get("project") or "").lower() == target]
+    if getattr(args, "local_only", False):
+        items = [i for i in items if is_local_item(i, current_device_id)]
+    if getattr(args, "device", None):
+        needle = args.device.strip().lower()
+        items = [
+            i for i in items
+            if needle in str(i.get("sourceDeviceId") or "").lower()
+            or needle in str(i.get("sourceDeviceName") or "").lower()
+        ]
     if not args.all:
         items = [i for i in items if not i.get("completed")]
     if args.json:
         print(json.dumps({"items": items}, ensure_ascii=False, indent=2))
     else:
-        print_human(items)
+        print_human(items, current_device_id=current_device_id)
     return 0
 
 
@@ -212,6 +234,7 @@ def cmd_add(args: argparse.Namespace) -> int:
                 return 0
 
     now = now_iso()
+    cfg = load_sync_config()
     checklist = [
         {"id": f"c{idx + 1}", "text": text.strip(), "done": False}
         for idx, text in enumerate(args.check or [])
@@ -230,6 +253,8 @@ def cmd_add(args: argparse.Namespace) -> int:
         "conversationTitle": (args.conv_title or "").strip(),
         "externalLinks": parse_links(args.link),
         "tags": [t.strip() for t in (args.tag or []) if t.strip()],
+        "sourceDeviceId": str(cfg.get("deviceId") or "").strip(),
+        "sourceDeviceName": str(cfg.get("deviceName") or "").strip(),
         "createdAt": now,
         "updatedAt": now,
     }
@@ -360,6 +385,8 @@ def main() -> int:
 
     p_list = sub.add_parser("list", help="列出待办事项")
     p_list.add_argument("--project", help="按项目名筛选")
+    p_list.add_argument("--local-only", action="store_true", help="仅显示本机待办")
+    p_list.add_argument("--device", help="按来源设备名称或 ID 筛选")
     p_list.add_argument("--all", action="store_true", help="包含已完成事项")
     p_list.add_argument("--json", action="store_true", help="JSON 格式输出")
 

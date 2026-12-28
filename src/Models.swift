@@ -66,8 +66,85 @@ struct TodoItem: Codable, Identifiable, Equatable, Sendable {
     var conversationTitle: String
     var externalLinks: [ExternalLink]
     var tags: [String]
+    var sourceDeviceId: String
+    var sourceDeviceName: String
     var createdAt: String
     var updatedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case project
+        case title
+        case priority
+        case completed
+        case summary
+        case checklist
+        case notes
+        case conversationId
+        case conversationTitle
+        case externalLinks
+        case tags
+        case sourceDeviceId
+        case sourceDeviceName
+        case createdAt
+        case updatedAt
+    }
+
+    init(
+        id: String,
+        project: String,
+        title: String,
+        priority: TodoPriority,
+        completed: Bool,
+        summary: String,
+        checklist: [ChecklistItem],
+        notes: String,
+        conversationId: String,
+        conversationTitle: String,
+        externalLinks: [ExternalLink],
+        tags: [String],
+        sourceDeviceId: String = "",
+        sourceDeviceName: String = "",
+        createdAt: String,
+        updatedAt: String
+    ) {
+        self.id = id
+        self.project = project
+        self.title = title
+        self.priority = priority
+        self.completed = completed
+        self.summary = summary
+        self.checklist = checklist
+        self.notes = notes
+        self.conversationId = conversationId
+        self.conversationTitle = conversationTitle
+        self.externalLinks = externalLinks
+        self.tags = tags
+        self.sourceDeviceId = sourceDeviceId
+        self.sourceDeviceName = sourceDeviceName
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        project = try container.decode(String.self, forKey: .project)
+        title = try container.decode(String.self, forKey: .title)
+        priority = try container.decodeIfPresent(TodoPriority.self, forKey: .priority) ?? .none
+        completed = try container.decodeIfPresent(Bool.self, forKey: .completed) ?? false
+        summary = try container.decodeIfPresent(String.self, forKey: .summary) ?? ""
+        checklist = try container.decodeIfPresent([ChecklistItem].self, forKey: .checklist) ?? []
+        notes = try container.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        conversationId = try container.decodeIfPresent(String.self, forKey: .conversationId) ?? ""
+        conversationTitle = try container.decodeIfPresent(String.self, forKey: .conversationTitle) ?? ""
+        externalLinks = try container.decodeIfPresent([ExternalLink].self, forKey: .externalLinks) ?? []
+        tags = try container.decodeIfPresent([String].self, forKey: .tags) ?? []
+        sourceDeviceId = try container.decodeIfPresent(String.self, forKey: .sourceDeviceId) ?? ""
+        sourceDeviceName = try container.decodeIfPresent(String.self, forKey: .sourceDeviceName) ?? ""
+        createdAt = try container.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
+        updatedAt = try container.decodeIfPresent(String.self, forKey: .updatedAt) ?? ""
+    }
 
     var doneCheckCount: Int {
         checklist.filter(\.done).count

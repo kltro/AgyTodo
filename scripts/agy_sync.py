@@ -120,16 +120,21 @@ def load_or_create_sync_config(
     remote_override: str | None = None,
     device_name_override: str | None = None,
     enable_override: bool | None = None,
+    sync_todos_override: bool | None = None,
 ) -> dict:
     cfg = load_json_safe(sync_config_file(), None)
     changed = False
     if not isinstance(cfg, dict):
         cfg = {
             "enabled": False,
+            "syncTodos": True,
             "remote": "gdrive:AgyDockSync",
             "deviceId": default_device_id(),
             "deviceName": default_device_name(),
         }
+        changed = True
+    if "syncTodos" not in cfg or not isinstance(cfg.get("syncTodos"), bool):
+        cfg["syncTodos"] = True
         changed = True
     if not str(cfg.get("deviceId") or "").strip():
         cfg["deviceId"] = default_device_id()
@@ -153,6 +158,9 @@ def load_or_create_sync_config(
             changed = True
     if enable_override is not None and bool(cfg.get("enabled")) != enable_override:
         cfg["enabled"] = enable_override
+        changed = True
+    if sync_todos_override is not None and bool(cfg.get("syncTodos", True)) != sync_todos_override:
+        cfg["syncTodos"] = sync_todos_override
         changed = True
 
     if changed:
@@ -427,10 +435,24 @@ def load_local_todos() -> tuple[list[dict], dict[str, str]]:
     return items, {str(k): str(v) for k, v in tombstones.items()}
 
 
+def short_device_tag(device_id: str) -> str:
+    alnum = "".join(ch for ch in str(device_id) if ch.isalnum())
+    return alnum[-4:].lower()
+
+
+def is_local_todo_item(item: dict, local_device_id: str) -> bool:
+    dev_id = str(item.get("sourceDeviceId") or "").strip()
+    if not dev_id or not local_device_id:
+        return True
+    return dev_id == local_device_id
+
+
 def merge_todos(
     local_items: list[dict],
     local_tombstones: dict[str, str],
     remote_snapshots: list[dict],
+    local_device_id: str = "",
+    local_device_name: str = "",
 ) -> tuple[list[dict], dict[str, str], bool]:
     merged_tombstones = dict(local_tombstones)
     for snap in remote_snapshots:
@@ -438,39 +460,126 @@ def merge_todos(
             if tid not in merged_tombstones or str(ts) > merged_tombstones[tid]:
                 merged_tombstones[tid] = str(ts)
 
-    best_by_id: dict[str, tuple[dict, str]] = {}
-    for item in local_items:
-        tid = item.get("id")
-        if tid:
-            best_by_id[tid] = (item, "")
+    tag_to_device: dict[str, tuple[str, str]] = {}
+    latest_name_by_device: dict[str, tuple[str, str]] = {}
 
     for snap in remote_snapshots:
-        dev_id = str(snap.get("deviceId") or "")
-        for item in snap.get("items") or []:
-            tid = item.get("id")
+        dev_id = str(snap.get("deviceId") or "").strip()
+        dev_name = str(snap.get("deviceName") or "").strip()
+        snap_upd = str(snap.get("updatedAt") or "")
+        if dev_id:
+            tag = short_device_tag(dev_id)
+            if tag:
+                tag_to_device[tag] = (dev_id, dev_name)
+            if dev_name:
+                prev = latest_name_by_device.get(dev_id)
+                if prev is None or snap_upd >= prev[0]:
+                    latest_name_by_device[dev_id] = (snap_upd, dev_name)
+
+    trimmed_local_id = str(local_device_id or "").strip()
+    trimmed_local_name = str(local_device_name or "").strip()
+    if trimmed_local_id:
+        tag = short_device_tag(trimmed_local_id)
+        if tag:
+            tag_to_device[tag] = (trimmed_local_id, trimmed_local_name)
+        if trimmed_local_name:
+            latest_name_by_device[trimmed_local_id] = ("9999-99-99T99:99:99Z", trimmed_local_name)
+
+    def infer_source_from_id(item_id: str) -> tuple[str, str] | None:
+        if not item_id.startswith("todo-"):
+            return None
+        rest = item_id[5:]
+        if "-" not in rest:
+            return None
+        tag, seq = rest.split("-", 1)
+        if not tag or not seq or not seq.isdigit():
+            return None
+        return tag_to_device.get(tag.lower())
+
+    local_id_set = {str(i.get("id") or "") for i in local_items if i.get("id")}
+    remote_id_set = {
+        str(i.get("id") or "")
+        for snap in remote_snapshots
+        for i in (snap.get("items") or [])
+        if i.get("id")
+    }
+
+    best_by_id: dict[str, tuple[dict, str]] = {}
+    for raw_item in local_items:
+        tid = raw_item.get("id")
+        if not tid:
+            continue
+        item = dict(raw_item)
+        if not str(item.get("sourceDeviceId") or "").strip():
+            inferred = infer_source_from_id(str(tid))
+            if inferred:
+                item["sourceDeviceId"] = inferred[0]
+                if not item.get("sourceDeviceName"):
+                    item["sourceDeviceName"] = inferred[1]
+            elif str(tid) not in remote_id_set and trimmed_local_id:
+                item["sourceDeviceId"] = trimmed_local_id
+                item["sourceDeviceName"] = trimmed_local_name
+        best_by_id[tid] = (item, trimmed_local_id)
+
+    for snap in remote_snapshots:
+        snap_dev_id = str(snap.get("deviceId") or "").strip()
+        snap_dev_name = str(snap.get("deviceName") or "").strip()
+        for raw_item in snap.get("items") or []:
+            tid = raw_item.get("id")
             if not tid:
                 continue
+            item = dict(raw_item)
+            if not str(item.get("sourceDeviceId") or "").strip():
+                inferred = infer_source_from_id(str(tid))
+                if inferred:
+                    item["sourceDeviceId"] = inferred[0]
+                    if not item.get("sourceDeviceName"):
+                        item["sourceDeviceName"] = inferred[1]
+                elif str(tid) not in local_id_set and snap_dev_id:
+                    item["sourceDeviceId"] = snap_dev_id
+                    item["sourceDeviceName"] = snap_dev_name
+
             if tid not in best_by_id:
-                best_by_id[tid] = (item, dev_id)
+                best_by_id[tid] = (item, snap_dev_id)
                 continue
+
             cur_item, cur_dev = best_by_id[tid]
             new_upd = str(item.get("updatedAt") or "")
             cur_upd = str(cur_item.get("updatedAt") or "")
+            new_src = str(item.get("sourceDeviceId") or "").strip()
+            cur_src = str(cur_item.get("sourceDeviceId") or "").strip()
             if new_upd != cur_upd:
                 is_newer = new_upd > cur_upd
             elif bool(item.get("completed")) != bool(cur_item.get("completed")):
                 is_newer = bool(item.get("completed")) and not bool(cur_item.get("completed"))
+            elif bool(new_src) != bool(cur_src):
+                is_newer = bool(new_src)
             else:
-                is_newer = dev_id > cur_dev
+                lhs = new_src or snap_dev_id
+                rhs = cur_src or cur_dev
+                is_newer = lhs > rhs
+
             if is_newer:
-                best_by_id[tid] = (item, dev_id)
+                if not new_src and cur_src:
+                    item["sourceDeviceId"] = cur_src
+                    item["sourceDeviceName"] = cur_item.get("sourceDeviceName") or ""
+                best_by_id[tid] = (item, snap_dev_id)
+            elif not cur_src and new_src:
+                patched = dict(cur_item)
+                patched["sourceDeviceId"] = new_src
+                patched["sourceDeviceName"] = item.get("sourceDeviceName") or ""
+                best_by_id[tid] = (patched, cur_dev)
 
     final_items: list[dict] = []
     for tid, (item, _) in best_by_id.items():
         del_ts = merged_tombstones.get(tid)
         if del_ts and del_ts >= str(item.get("updatedAt") or ""):
             continue
-        final_items.append(item)
+        out_item = dict(item)
+        src_id = str(out_item.get("sourceDeviceId") or "").strip()
+        if src_id and src_id in latest_name_by_device and latest_name_by_device[src_id][1]:
+            out_item["sourceDeviceName"] = latest_name_by_device[src_id][1]
+        final_items.append(out_item)
 
     final_items.sort(key=lambda x: (str(x.get("createdAt") or ""), str(x.get("id") or "")))
     local_map = {i.get("id"): i for i in local_items if i.get("id")}
@@ -493,17 +602,23 @@ def load_remote_snapshots(folder: Path, excluding_device_id: str) -> list[dict]:
 
 
 def cmd_init(args: argparse.Namespace) -> int:
+    sync_todos_override = None
+    if getattr(args, "sync_todos", False):
+        sync_todos_override = True
+    elif getattr(args, "no_sync_todos", False):
+        sync_todos_override = False
     cfg = load_or_create_sync_config(
         remote_override=args.remote,
         device_name_override=args.name,
         enable_override=True if args.enable else None,
+        sync_todos_override=sync_todos_override,
     )
     devices_sync_dir().mkdir(parents=True, exist_ok=True)
     todos_sync_dir().mkdir(parents=True, exist_ok=True)
     rclone_exe = find_rclone()
     print(f"配置文件：{sync_config_file()}")
     print(f"本机 ID：{cfg['deviceId']} | 名称：{cfg['deviceName']} | 平台：{current_platform_name()}")
-    print(f"远端路径：{cfg['remote']} | 已启用：{cfg['enabled']}")
+    print(f"远端路径：{cfg['remote']} | 已启用：{cfg['enabled']} | 待办同步：{cfg.get('syncTodos', True)}")
     if not rclone_exe:
         print("警告：尚未检测到 rclone，请先安装并执行 `rclone config` 创建同名 Google Drive 远端。", file=sys.stderr)
         return 1
@@ -514,10 +629,16 @@ def cmd_init(args: argparse.Namespace) -> int:
 
 
 def cmd_sync(args: argparse.Namespace) -> int:
+    sync_todos_override = None
+    if getattr(args, "sync_todos", False):
+        sync_todos_override = True
+    elif getattr(args, "no_sync_todos", False):
+        sync_todos_override = False
     cfg = load_or_create_sync_config(
         remote_override=args.remote,
         device_name_override=args.name,
         enable_override=True if args.enable else None,
+        sync_todos_override=sync_todos_override,
     )
     rclone_exe = find_rclone()
     if not rclone_exe:
@@ -529,6 +650,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
 
     device_id = cfg["deviceId"]
     device_name = cfg["deviceName"]
+    sync_todos = bool(cfg.get("syncTodos", True))
     remote_base = cfg["remote"].rstrip("/")
 
     files, titles, parents, rescanned = scan_local_tokens(force_full=args.force_rescan)
@@ -544,27 +666,31 @@ def cmd_sync(args: argparse.Namespace) -> int:
         "titles": titles,
         "parents": parents,
     }
-    todo_snap = {
-        "version": 1,
-        "deviceId": device_id,
-        "deviceName": device_name,
-        "platform": current_platform_name(),
-        "updatedAt": now_utc_iso(),
-        "items": local_items,
-        "tombstones": local_tombstones,
-    }
-
     local_token_path = devices_sync_dir() / f"{device_id}.json"
-    local_todo_path = todos_sync_dir() / f"{device_id}.json"
     atomic_write_json(local_token_path, token_snap, indent=None)
-    atomic_write_json(local_todo_path, todo_snap, indent=None)
 
     steps = [
         (["copyto", str(local_token_path), f"{remote_base}/devices/{device_id}.json"], "上传本机 Token 快照"),
         (["copy", f"{remote_base}/devices", str(devices_sync_dir()), "--exclude", f"{device_id}.json"], "拉取其他设备 Token 快照"),
-        (["copyto", str(local_todo_path), f"{remote_base}/todos/{device_id}.json"], "上传本机待办快照"),
-        (["copy", f"{remote_base}/todos", str(todos_sync_dir()), "--exclude", f"{device_id}.json"], "拉取其他设备待办快照"),
     ]
+    local_todo_path = todos_sync_dir() / f"{device_id}.json"
+    todo_snap = None
+    if sync_todos:
+        todo_snap = {
+            "version": 1,
+            "deviceId": device_id,
+            "deviceName": device_name,
+            "platform": current_platform_name(),
+            "updatedAt": now_utc_iso(),
+            "items": local_items,
+            "tombstones": local_tombstones,
+        }
+        atomic_write_json(local_todo_path, todo_snap, indent=None)
+        steps.extend([
+            (["copyto", str(local_todo_path), f"{remote_base}/todos/{device_id}.json"], "上传本机待办快照"),
+            (["copy", f"{remote_base}/todos", str(todos_sync_dir()), "--exclude", f"{device_id}.json"], "拉取其他设备待办快照"),
+        ])
+
     for rargs, desc in steps:
         rc, _, err = run_rclone(rclone_exe, rargs)
         if rc != 0:
@@ -572,22 +698,34 @@ def cmd_sync(args: argparse.Namespace) -> int:
             print(f"错误（{desc}）：{msg}", file=sys.stderr)
             return 1
 
-    remote_todos = load_remote_snapshots(todos_sync_dir(), device_id)
-    merged_items, merged_tombstones, changed = merge_todos(local_items, local_tombstones, remote_todos)
-    if changed:
-        atomic_write_json(todos_file(), {"version": 1, "items": merged_items}, indent=2)
-        atomic_write_json(tombstones_file(), merged_tombstones, indent=2)
-        todo_snap["items"] = merged_items
-        todo_snap["tombstones"] = merged_tombstones
-        todo_snap["updatedAt"] = now_utc_iso()
-        atomic_write_json(local_todo_path, todo_snap, indent=None)
-        run_rclone(rclone_exe, ["copyto", str(local_todo_path), f"{remote_base}/todos/{device_id}.json"])
+    merged_items = local_items
+    if sync_todos and todo_snap is not None:
+        remote_todos = load_remote_snapshots(todos_sync_dir(), device_id)
+        merged_items, merged_tombstones, changed = merge_todos(
+            local_items,
+            local_tombstones,
+            remote_todos,
+            local_device_id=device_id,
+            local_device_name=device_name,
+        )
+        if changed:
+            atomic_write_json(todos_file(), {"version": 1, "items": merged_items}, indent=2)
+            atomic_write_json(tombstones_file(), merged_tombstones, indent=2)
+            todo_snap["items"] = merged_items
+            todo_snap["tombstones"] = merged_tombstones
+            todo_snap["updatedAt"] = now_utc_iso()
+            atomic_write_json(local_todo_path, todo_snap, indent=None)
+            run_rclone(rclone_exe, ["copyto", str(local_todo_path), f"{remote_base}/todos/{device_id}.json"])
 
     remote_tokens = load_remote_snapshots(devices_sync_dir(), device_id)
-    open_todos = sum(1 for i in merged_items if not i.get("completed"))
+    if sync_todos:
+        open_todos = sum(1 for i in merged_items if not i.get("completed"))
+        todo_summary = f"待办 {open_todos} 未完成 / {len(merged_items)} 总计"
+    else:
+        todo_summary = f"待办同步=已关闭（本地 {len(local_items)} 条未变动）"
     print(
         f"同步完成 [{device_name}]: 本机 {len(files)} 会话（重扫 {rescanned}）| "
-        f"共发现 {1 + len(remote_tokens)} 台设备 | 待办 {open_todos} 未完成 / {len(merged_items)} 总计"
+        f"共发现 {1 + len(remote_tokens)} 台设备 | {todo_summary}"
     )
     return 0
 
@@ -638,9 +776,16 @@ def cmd_status(args: argparse.Namespace) -> int:
     cfg = load_or_create_sync_config()
     _, snaps = merged_token_files(cfg)
     local_items, _ = load_local_todos()
+    dev_id = str(cfg.get("deviceId") or "").strip()
+    local_cnt = sum(1 for i in local_items if is_local_todo_item(i, dev_id))
+    remote_cnt = len(local_items) - local_cnt
     open_cnt = sum(1 for i in local_items if not i.get("completed"))
-    print(f"配置：enabled={cfg['enabled']} | remote={cfg['remote']} | 本机={cfg['deviceName']} ({cfg['deviceId']})")
-    print(f"统一待办：未完成 {open_cnt} / 总计 {len(local_items)}")
+    sync_todos_label = "开" if cfg.get("syncTodos", True) else "关"
+    print(
+        f"配置：enabled={cfg['enabled']} | 待办同步={sync_todos_label} | remote={cfg['remote']} | "
+        f"本机={cfg['deviceName']} ({cfg['deviceId']})"
+    )
+    print(f"本地待办：未完成 {open_cnt} / 总计 {len(local_items)}（本机 {local_cnt} · 其他设备 {remote_cnt}）")
     print(f"已发现设备 ({len(snaps)}):")
     for s in snaps:
         tag = " [本机]" if s.get("isLocal") else ""
@@ -649,12 +794,23 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 
 def cmd_todos(args: argparse.Namespace) -> int:
+    cfg = load_or_create_sync_config()
+    dev_id = str(cfg.get("deviceId") or "").strip()
     items, _ = load_local_todos()
     if not args.all:
         items = [i for i in items if not i.get("completed")]
     if args.project:
         target = args.project.strip().lower()
         items = [i for i in items if str(i.get("project") or "").lower() == target]
+    if getattr(args, "local_only", False):
+        items = [i for i in items if is_local_todo_item(i, dev_id)]
+    if getattr(args, "device", None):
+        needle = args.device.strip().lower()
+        items = [
+            i for i in items
+            if needle in str(i.get("sourceDeviceId") or "").lower()
+            or needle in str(i.get("sourceDeviceName") or "").lower()
+        ]
     if not items:
         print("（当前无待办事项）")
         return 0
@@ -669,7 +825,11 @@ def cmd_todos(args: argparse.Namespace) -> int:
             mark = "[x]" if item.get("completed") else "[ ]"
             prio = item.get("priority", "none")
             tag = f"[{prio}] " if prio != "none" else ""
-            print(f"  {idx}. {mark} {tag}{item.get('title', '')}  [{item.get('id')}]")
+            dev_badge = ""
+            if not is_local_todo_item(item, dev_id):
+                dev_name = str(item.get("sourceDeviceName") or item.get("sourceDeviceId") or "其他设备").strip()
+                dev_badge = f" [{dev_name}]"
+            print(f"  {idx}. {mark} {tag}{item.get('title', '')}  [{item.get('id')}]{dev_badge}")
     return 0
 
 
@@ -736,17 +896,25 @@ def main() -> int:
     p_init.add_argument("--remote", help="rclone 远端路径（默认 gdrive:AgyDockSync）")
     p_init.add_argument("--name", help="本机显示名称")
     p_init.add_argument("--enable", action="store_true", help="同时标记为已启用")
+    g_init_todos = p_init.add_mutually_exclusive_group()
+    g_init_todos.add_argument("--sync-todos", action="store_true", help="启用待办双向同步（默认）")
+    g_init_todos.add_argument("--no-sync-todos", action="store_true", help="关闭待办同步（仅同步 Token）")
 
     p_sync = sub.add_parser("sync", help="执行一次双向同步（Token + 待办）")
     p_sync.add_argument("--remote", help="覆盖远端路径")
     p_sync.add_argument("--name", help="覆盖本机名称")
     p_sync.add_argument("--enable", action="store_true", help="同时标记为已启用")
+    g_sync_todos = p_sync.add_mutually_exclusive_group()
+    g_sync_todos.add_argument("--sync-todos", action="store_true", help="启用待办双向同步")
+    g_sync_todos.add_argument("--no-sync-todos", action="store_true", help="关闭待办同步（仅同步 Token）")
     p_sync.add_argument("--force-rescan", action="store_true", help="强制全量重扫本地日志")
 
     sub.add_parser("status", help="查看所有设备同步状态")
 
     p_todos = sub.add_parser("todos", help="查看多机合并后的统一待办")
     p_todos.add_argument("--project", help="按项目筛选")
+    p_todos.add_argument("--local-only", action="store_true", help="仅查看本机待办")
+    p_todos.add_argument("--device", help="按来源设备名称或 ID 筛选")
     p_todos.add_argument("--all", action="store_true", help="包含已完成")
 
     p_stats = sub.add_parser("stats", help="查看多机合并后的 Token 统计")
