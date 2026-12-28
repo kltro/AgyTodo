@@ -15,7 +15,8 @@
 - **贴桌面层固定 + 交互即清晰**：
   - **贴桌面层（默认）**：固定在桌面壁纸之上、普通应用窗口之下，不可拖动误触；平时淡化至可自定义透明度，鼠标悬停或点击时平滑切换至实底清晰状态。
   - **始终置顶 / 普通窗口**：支持一键在三种窗口层级间切换；在非贴桌面层模式下可自由拖动位置与缩放窗口尺寸，位置与模式自动持久化记忆。
-- **双态透明度与字体字号实时调节**：顶栏外观弹窗支持分别调节「贴桌面静置透明度」与「点击 / 窗口透明度」（拖动实时预览），并支持 `85%–125%` 字号缩放以及 4 档内置风格（系统 / 圆润 / 衬线 / 等宽）或本机已安装字体切换。
+- **双态透明度与字体字号实时调节**：顶栏设置弹窗支持分别调节「贴桌面静置透明度」与「点击 / 窗口透明度」（拖动实时预览），并支持 `85%–125%` 字号缩放以及 4 档内置风格（系统 / 圆润 / 衬线 / 等宽）或本机已安装字体切换。
+- **跨设备双向云同步（2 Mac + Windows · Google Drive + rclone）**：采用「一机一文件」零冲突结构同步 Token 快照与待办（基于 `updatedAt` LWW + Tombstone 软删除合并），AgyDock 支持合并全部设备用量并按设备切换查看，配套跨平台 `scripts/agy_sync.py` 与 Windows 引导脚本。
 - **按项目独立归档**：顶部动态生成各项目标签页，支持在「全部」下按项目分块展示，避免不同仓库/项目的待办混杂。
 - **可勾选验收清单与技术备注**：每张待办卡片支持展开查看背景、`checklist` 逐项勾选、外链打开及等宽字体技术路径备注。
 - **一键回原对话（零辅助功能权限）**：点击卡片上的「↗ 回对话」按钮，自动复制原对话标题并激活 Antigravity 窗口，按 `⌘K` 粘贴回车即可定位。
@@ -30,12 +31,15 @@
 ├── resources/
 │   └── Info.plist           # macOS 应用元数据配置
 ├── scripts/
-│   ├── build.sh             # 一键生成图标、编译、签名并安装至 /Applications/AgyDock.app
-│   └── gen_icon.swift       # 生成矢量圆角图标集
+│   ├── agy_sync.py                 # 跨平台多机同步工具（macOS / Windows，Token + 待办双向合并）
+│   ├── build.sh                    # 一键生成图标、编译、签名并安装至 /Applications/AgyDock.app
+│   ├── gen_icon.swift              # 生成矢量圆角图标集
+│   └── win_setup.ps1               # Windows 一键初始化与可选定时同步任务配置脚本
 └── src/
     ├── AppMain.swift               # 窗口管理、三态层级、焦点/悬停透明度与菜单栏入口
     ├── Models.swift                # 待办与 Token 数据模型、格式化工具与项目配色映射
-    ├── TodoStore.swift             # 本地 JSON 读写、目录事件监听、Antigravity 唤起
+    ├── SyncManager.swift           # rclone Google Drive 双向同步引擎、系统代理透传与 LWW 合并
+    ├── TodoStore.swift             # 本地 JSON 读写、目录事件监听、Tombstone 软删除与 Antigravity 唤起
     ├── TokenAnalysisView.swift     # 分析子页（用量历史堆叠图、会话排行、每周用量、工具与消息折线图）
     ├── TokenOverviewView.swift     # 概览子页（3×2 指标卡、52 周热力图、12 周柱图与累计面积曲线）
     ├── TokenSharedComponents.swift # 通用毛玻璃卡片、胶囊选择器、悬停行高亮与通用折线图组件
@@ -85,9 +89,26 @@ chmod +x scripts/build.sh
 ./bin/agy-todo update --id todo-001 --priority urgent
 ./bin/agy-todo delete --id todo-001
 
-# 唤起桌面待办窗口
+# 唤起桌面待办窗口 / 手动触发云同步
 ./bin/agy-todo open
+./bin/agy-todo sync
 ```
+
+## 多机同步（2 台 Mac + 1 台 Windows · Google Drive + rclone）
+
+采用「一机一文件」方式同步至 `gdrive:AgyDockSync`，不依赖 Google Drive 桌面端，只同步 `< 1 MB` 的增量汇总与待办文件：
+
+1. **安装并授权 `rclone`**（每台机器首次执行一次，远端名建议统一为 `gdrive`）：
+   - Mac：`brew install rclone && rclone config`
+   - Windows：`winget install Rclone.Rclone` 后运行 `rclone config`（或直接运行 `scripts/win_setup.ps1`）
+2. **Mac 端启用**：打开 AgyDock 顶栏右上角设置弹窗 → 切换到 **「云同步」** → 填写设备显示名 → 打开 **「启用 Google Drive 多机同步」** 并点击 **「立即同步」**。
+3. **Windows 端接入**：同步仓库代码后执行：
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\win_setup.ps1
+   # 查看统一待办与多机统计
+   python scripts\agy_sync.py todos
+   python scripts\agy_sync.py stats --days 7
+   ```
 
 ## 数据文件格式（`~/.gemini/todo/todos.json`）
 

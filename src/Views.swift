@@ -179,9 +179,24 @@ private enum EditorTarget: Identifiable {
     }
 }
 
+private enum DockSettingsTab: String, CaseIterable, Identifiable {
+    case appearance
+    case sync
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .appearance: return "外观"
+        case .sync: return "云同步"
+        }
+    }
+}
+
 struct AgyDockRootView: View {
     @ObservedObject var store: TodoStore
     @ObservedObject var tokenStore: TokenStore
+    @ObservedObject var syncManager: SyncManager
     var onMinimize: () -> Void
     var onHoverChanged: (Bool) -> Void
 
@@ -190,6 +205,7 @@ struct AgyDockRootView: View {
     @State private var editorTarget: EditorTarget? = nil
     @State private var pendingDeleteItem: TodoItem? = nil
     @State private var showingOpacityPopover = false
+    @State private var settingsTab: DockSettingsTab = .appearance
     @State private var showingProjectPicker = false
     @State private var tabScrollTrigger = 0
     @State private var tabTargetRatio: CGFloat? = nil
@@ -220,7 +236,7 @@ struct AgyDockRootView: View {
                     if let banner = store.bannerMessage {
                         bannerView(banner)
                     }
-                    TokenDashboardView(tokenStore: tokenStore, todoStore: store)
+                    TokenDashboardView(tokenStore: tokenStore, todoStore: store, syncManager: syncManager)
                 }
             }
         }
@@ -330,160 +346,189 @@ struct AgyDockRootView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("外观设置（透明度 / 字号 / 字体）")
+            .help("外观与云同步设置")
             .popover(isPresented: $showingOpacityPopover, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 11) {
-                    Text("外观设置")
-                        .dockFont(12.5, weight: .semibold)
+                    HStack {
+                        Text("设置")
+                            .dockFont(12.5, weight: .semibold)
+                        Spacer()
+                        DockPillPicker(
+                            options: DockSettingsTab.allCases,
+                            selection: $settingsTab,
+                            isVisuallyActive: store.isVisuallyActive,
+                            horizontalPadding: 9,
+                            verticalPadding: 3,
+                            fontSize: 10.5
+                        ) { $0.label }
+                    }
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text("贴桌面静置透明度")
-                                .dockFont(11.5)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Text("\(Int((store.desktopIdleOpacity * 100).rounded()))%")
-                                .dockFont(11.5, weight: .medium, role: .rounded)
-                                .monospacedDigit()
+                    if settingsTab == .appearance {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("贴桌面静置透明度")
+                                    .dockFont(11.5)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Text("\(Int((store.desktopIdleOpacity * 100).rounded()))%")
+                                    .dockFont(11.5, weight: .medium, role: .rounded)
+                                    .monospacedDigit()
+                            }
+                            Slider(
+                                value: $store.desktopIdleOpacity,
+                                in: 0.20...1.0,
+                                step: 0.02,
+                                onEditingChanged: { editing in
+                                    isEditingIdleOpacity = editing
+                                    store.previewOpacity = editing ? store.desktopIdleOpacity : nil
+                                    if !editing {
+                                        store.commitAppearanceSettings()
+                                    }
+                                }
+                            )
+                            .onChange(of: store.desktopIdleOpacity) { _, newValue in
+                                if isEditingIdleOpacity {
+                                    store.previewOpacity = newValue
+                                }
+                            }
                         }
-                        Slider(
-                            value: $store.desktopIdleOpacity,
-                            in: 0.20...1.0,
-                            step: 0.02,
-                            onEditingChanged: { editing in
-                                isEditingIdleOpacity = editing
-                                store.previewOpacity = editing ? store.desktopIdleOpacity : nil
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("点击 / 窗口透明度")
+                                    .dockFont(11.5)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Text("\(Int((store.activeOpacity * 100).rounded()))%")
+                                    .dockFont(11.5, weight: .medium, role: .rounded)
+                                    .monospacedDigit()
+                            }
+                            Slider(
+                                value: $store.activeOpacity,
+                                in: 0.40...1.0,
+                                step: 0.02,
+                                onEditingChanged: { editing in
+                                    isEditingActiveOpacity = editing
+                                    store.previewOpacity = editing ? store.activeOpacity : nil
+                                    if !editing {
+                                        store.commitAppearanceSettings()
+                                    }
+                                }
+                            )
+                            .onChange(of: store.activeOpacity) { _, newValue in
+                                if isEditingActiveOpacity {
+                                    store.previewOpacity = newValue
+                                }
+                            }
+                        }
+
+                        Divider().opacity(0.18)
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("字号大小")
+                                    .dockFont(11.5)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Text("\(Int((store.fontScale * 100).rounded()))%")
+                                    .dockFont(11.5, weight: .medium, role: .rounded)
+                                    .monospacedDigit()
+                            }
+                            Slider(
+                                value: $store.fontScale,
+                                in: 0.85...1.25,
+                                step: 0.05
+                            ) { editing in
                                 if !editing {
                                     store.commitAppearanceSettings()
                                 }
                             }
-                        )
-                        .onChange(of: store.desktopIdleOpacity) { _, newValue in
-                            if isEditingIdleOpacity {
-                                store.previewOpacity = newValue
-                            }
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text("点击 / 窗口透明度")
-                                .dockFont(11.5)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Text("\(Int((store.activeOpacity * 100).rounded()))%")
-                                .dockFont(11.5, weight: .medium, role: .rounded)
-                                .monospacedDigit()
-                        }
-                        Slider(
-                            value: $store.activeOpacity,
-                            in: 0.40...1.0,
-                            step: 0.02,
-                            onEditingChanged: { editing in
-                                isEditingActiveOpacity = editing
-                                store.previewOpacity = editing ? store.activeOpacity : nil
-                                if !editing {
-                                    store.commitAppearanceSettings()
+                            HStack(spacing: 6) {
+                                ForEach([("小", 0.90), ("标准", 1.00), ("大", 1.15)], id: \.0) { label, scale in
+                                    let selected = abs(store.fontScale - scale) < 0.02
+                                    Button {
+                                        store.fontScale = scale
+                                        store.commitAppearanceSettings()
+                                    } label: {
+                                        Text("\(label) \(Int((scale * 100).rounded()))%")
+                                            .dockFont(10.5, weight: selected ? .semibold : .medium, role: .rounded)
+                                            .monospacedDigit()
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 3.5)
+                                            .background(
+                                                Capsule()
+                                                    .fill(selected ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.06))
+                                            )
+                                            .overlay(
+                                                Capsule()
+                                                    .strokeBorder(selected ? Color.accentColor.opacity(0.55) : Color.clear, lineWidth: 0.8)
+                                            )
+                                            .contentShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
-                        )
-                        .onChange(of: store.activeOpacity) { _, newValue in
-                            if isEditingActiveOpacity {
-                                store.previewOpacity = newValue
-                            }
                         }
-                    }
 
-                    Divider().opacity(0.18)
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("字号大小")
-                                .dockFont(11.5)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Text("\(Int((store.fontScale * 100).rounded()))%")
-                                .dockFont(11.5, weight: .medium, role: .rounded)
-                                .monospacedDigit()
-                        }
-                        Slider(
-                            value: $store.fontScale,
-                            in: 0.85...1.25,
-                            step: 0.05
-                        ) { editing in
-                            if !editing {
-                                store.commitAppearanceSettings()
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("界面字体")
+                                    .dockFont(11.5)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Text(DockTypography.displayName(for: store.fontChoice))
+                                    .dockFont(10.5, weight: .medium)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
                             }
-                        }
-                        HStack(spacing: 6) {
-                            ForEach([("小", 0.90), ("标准", 1.00), ("大", 1.15)], id: \.0) { label, scale in
-                                let selected = abs(store.fontScale - scale) < 0.02
-                                Button {
-                                    store.fontScale = scale
-                                    store.commitAppearanceSettings()
-                                } label: {
-                                    Text("\(label) \(Int((scale * 100).rounded()))%")
-                                        .dockFont(10.5, weight: selected ? .semibold : .medium, role: .rounded)
-                                        .monospacedDigit()
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 3.5)
-                                        .background(
-                                            Capsule()
-                                                .fill(selected ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.06))
-                                        )
-                                        .overlay(
-                                            Capsule()
-                                                .strokeBorder(selected ? Color.accentColor.opacity(0.55) : Color.clear, lineWidth: 0.8)
-                                        )
-                                        .contentShape(Capsule())
+
+                            HStack(spacing: 4) {
+                                ForEach(DockFontPreset.allCases) { preset in
+                                    let selected = store.fontChoice == preset.rawValue
+                                    Button {
+                                        store.fontChoice = preset.rawValue
+                                        store.commitAppearanceSettings()
+                                    } label: {
+                                        Text(preset.label)
+                                            .dockFont(10.5, weight: selected ? .semibold : .medium)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 4)
+                                            .background(
+                                                Capsule()
+                                                    .fill(selected ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.06))
+                                            )
+                                            .overlay(
+                                                Capsule()
+                                                    .strokeBorder(selected ? Color.accentColor.opacity(0.55) : Color.clear, lineWidth: 0.8)
+                                            )
+                                            .contentShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
                             }
-                        }
-                    }
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("界面字体")
-                                .dockFont(11.5)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Text(DockTypography.displayName(for: store.fontChoice))
-                                .dockFont(10.5, weight: .medium)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-
-                        HStack(spacing: 4) {
-                            ForEach(DockFontPreset.allCases) { preset in
-                                let selected = store.fontChoice == preset.rawValue
-                                Button {
-                                    store.fontChoice = preset.rawValue
-                                    store.commitAppearanceSettings()
-                                } label: {
-                                    Text(preset.label)
-                                        .dockFont(10.5, weight: selected ? .semibold : .medium)
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 4)
-                                        .background(
-                                            Capsule()
-                                                .fill(selected ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.06))
-                                        )
-                                        .overlay(
-                                            Capsule()
-                                                .strokeBorder(selected ? Color.accentColor.opacity(0.55) : Color.clear, lineWidth: 0.8)
-                                        )
-                                        .contentShape(Capsule())
+                            Menu {
+                                if !TodoStore.preferredFontFamilies.isEmpty {
+                                    Section("推荐字体") {
+                                        ForEach(TodoStore.preferredFontFamilies, id: \.self) { family in
+                                            let value = DockTypography.customChoiceValue(for: family)
+                                            Button {
+                                                store.fontChoice = value
+                                                store.commitAppearanceSettings()
+                                            } label: {
+                                                HStack {
+                                                    Text(family)
+                                                    if store.fontChoice == value {
+                                                        Image(systemName: "checkmark")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
-                                .buttonStyle(.plain)
-                            }
-                        }
-
-                        Menu {
-                            if !TodoStore.preferredFontFamilies.isEmpty {
-                                Section("推荐字体") {
-                                    ForEach(TodoStore.preferredFontFamilies, id: \.self) { family in
+                                Section("全部已安装字体") {
+                                    ForEach(TodoStore.installedFontFamilies, id: \.self) { family in
                                         let value = DockTypography.customChoiceValue(for: family)
                                         Button {
                                             store.fontChoice = value
@@ -498,65 +543,53 @@ struct AgyDockRootView: View {
                                         }
                                     }
                                 }
-                            }
-                            Section("全部已安装字体") {
-                                ForEach(TodoStore.installedFontFamilies, id: \.self) { family in
-                                    let value = DockTypography.customChoiceValue(for: family)
-                                    Button {
-                                        store.fontChoice = value
-                                        store.commitAppearanceSettings()
-                                    } label: {
-                                        HStack {
-                                            Text(family)
-                                            if store.fontChoice == value {
-                                                Image(systemName: "checkmark")
-                                            }
-                                        }
-                                    }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Text(DockTypography.customFamilyName(from: store.fontChoice) ?? "选择本机已安装字体…")
+                                        .dockFont(11)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Spacer()
+                                    Image(systemName: "chevron.up.chevron.down")
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .foregroundStyle(.secondary)
                                 }
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(Color.primary.opacity(0.06))
+                                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.6)
+                                )
                             }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text(DockTypography.customFamilyName(from: store.fontChoice) ?? "选择本机已安装字体…")
-                                    .dockFont(11)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                Spacer()
-                                Image(systemName: "chevron.up.chevron.down")
-                                    .font(.system(size: 9, weight: .semibold))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(Color.primary.opacity(0.06))
-                            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.6)
-                            )
+                            .menuStyle(.borderlessButton)
                         }
-                        .menuStyle(.borderlessButton)
-                    }
 
-                    HStack {
-                        Spacer()
-                        Button("恢复默认") {
-                            isEditingIdleOpacity = false
-                            isEditingActiveOpacity = false
-                            store.resetAppearanceDefaults()
+                        HStack {
+                            Spacer()
+                            Button("恢复默认") {
+                                isEditingIdleOpacity = false
+                                isEditingActiveOpacity = false
+                                store.resetAppearanceDefaults()
+                            }
+                            .dockFont(11)
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
                         }
-                        .dockFont(11)
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                    } else {
+                        syncSettingsContent
                     }
                 }
                 .padding(14)
-                .frame(width: 268)
+                .frame(width: 284)
                 .environment(\.dockFontScale, CGFloat(store.fontScale))
                 .environment(\.dockFontChoice, store.fontChoice)
             }
             .onChange(of: showingOpacityPopover) { _, isOpen in
-                if !isOpen {
+                if isOpen {
+                    syncManager.refreshRcloneEnvironment()
+                } else {
                     isEditingIdleOpacity = false
                     isEditingActiveOpacity = false
                     store.previewOpacity = nil
@@ -591,6 +624,9 @@ struct AgyDockRootView: View {
                 Button {
                     let force = NSEvent.modifierFlags.contains(.option)
                     tokenStore.refresh(forceFullRescan: force)
+                    if syncManager.config.enabled {
+                        syncManager.syncNow(force: true)
+                    }
                 } label: {
                     Group {
                         if tokenStore.isScanning {
@@ -637,6 +673,7 @@ struct AgyDockRootView: View {
                     if section == .token {
                         tokenStore.refreshIfNeeded()
                     }
+                    syncManager.syncIfNeeded()
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: section == .todo ? "checklist" : "chart.bar.xaxis")
@@ -1156,6 +1193,154 @@ struct AgyDockRootView: View {
                 )
         )
         .animation(.easeInOut(duration: 0.18), value: store.isVisuallyActive)
+    }
+
+    private var syncSettingsContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: Binding(
+                get: { syncManager.config.enabled },
+                set: { enabled in
+                    syncManager.config.enabled = enabled
+                    syncManager.saveConfigAndSyncIfEnabled()
+                }
+            )) {
+                Text("启用 Google Drive 多机同步")
+                    .dockFont(11.5, weight: .medium)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(syncManager.rclonePath != nil ? Color.green : Color.orange)
+                    .frame(width: 6, height: 6)
+                if syncManager.rclonePath != nil {
+                    let remotes = syncManager.configuredRemotes
+                    Text(remotes.isEmpty ? "已安装 rclone（尚未配置远端，请执行 rclone config）" : "已检测 rclone 远端：\(remotes.joined(separator: ", "))")
+                        .dockFont(10.5)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                } else {
+                    Text("未检测到 rclone（终端执行 brew install rclone）")
+                        .dockFont(10.5)
+                        .foregroundStyle(.orange)
+                        .lineLimit(2)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("本机显示名称")
+                    .dockFont(10.5)
+                    .foregroundStyle(.secondary)
+                TextField("例如：Mac mini 1", text: $syncManager.config.deviceName)
+                    .textFieldStyle(.roundedBorder)
+                    .dockFont(11.5)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("rclone 远端路径")
+                        .dockFont(10.5)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if !syncManager.configuredRemotes.isEmpty {
+                        Menu("选择远端") {
+                            ForEach(syncManager.configuredRemotes, id: \.self) { rem in
+                                Button("\(rem)AgyDockSync") {
+                                    syncManager.config.remote = "\(rem)AgyDockSync"
+                                }
+                            }
+                        }
+                        .dockFont(10)
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                    }
+                }
+                TextField("gdrive:AgyDockSync", text: $syncManager.config.remote)
+                    .textFieldStyle(.roundedBorder)
+                    .dockFont(11, role: .mono)
+            }
+
+            HStack(spacing: 6) {
+                Button("保存配置") {
+                    syncManager.saveConfigAndSyncIfEnabled()
+                }
+                .dockFont(11)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                Button {
+                    syncManager.saveConfigAndSyncIfEnabled()
+                    if !syncManager.config.enabled {
+                        syncManager.syncNow(force: true)
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        if syncManager.isSyncing {
+                            ProgressView()
+                                .controlSize(.small)
+                                .scaleEffect(0.65)
+                        }
+                        Text(syncManager.isSyncing ? "同步中…" : "立即同步")
+                    }
+                }
+                .dockFont(11, weight: .medium)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(syncManager.isSyncing || syncManager.rclonePath == nil)
+
+                Spacer()
+            }
+
+            Text("状态：\(syncManager.lastSyncedText)")
+                .dockFont(10)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+
+            if let err = syncManager.lastSyncError, !err.isEmpty {
+                Text(err)
+                    .dockFont(10)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.orange.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+
+            if !tokenStore.availableDevices.isEmpty {
+                Divider().opacity(0.18)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("已发现设备（\(tokenStore.availableDevices.count)）")
+                        .dockFont(10.5, weight: .semibold)
+                        .foregroundStyle(.secondary)
+                    ForEach(tokenStore.availableDevices) { dev in
+                        HStack(spacing: 6) {
+                            Image(systemName: dev.platform.lowercased().contains("win") ? "pc" : "desktopcomputer")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(dev.isLocal ? Color.accentColor : Color.secondary)
+                            Text(dev.name)
+                                .dockFont(11, weight: dev.isLocal ? .semibold : .regular)
+                                .lineLimit(1)
+                            if dev.isLocal {
+                                Text("本机")
+                                    .dockFont(9, weight: .medium)
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 1)
+                                    .background(Color.accentColor.opacity(0.16))
+                                    .foregroundStyle(Color.accentColor)
+                                    .clipShape(Capsule())
+                            }
+                            Spacer()
+                            Text("\(dev.conversationCount) 会话")
+                                .dockFont(10, role: .rounded)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private func toggleExpanded(_ id: String) {

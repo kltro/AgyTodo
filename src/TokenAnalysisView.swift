@@ -344,6 +344,16 @@ struct TokenAnalysisView: View {
                                             Text(row.title)
                                                 .dockFont(11.5, weight: .medium)
                                                 .lineLimit(1)
+                                            if !row.isLocalDevice && !row.deviceName.isEmpty {
+                                                Text(row.deviceName)
+                                                    .dockFont(9, weight: .medium, maxScale: 1.1)
+                                                    .foregroundStyle(.secondary)
+                                                    .padding(.horizontal, 4.5)
+                                                    .padding(.vertical, 1)
+                                                    .background(Color.primary.opacity(0.08))
+                                                    .clipShape(Capsule())
+                                                    .lineLimit(1)
+                                            }
                                         }
 
                                         GeometryReader { geo in
@@ -386,7 +396,9 @@ struct TokenAnalysisView: View {
                                 Button {
                                     todoStore.jumpToConversation(
                                         conversationId: row.conversationId,
-                                        conversationTitle: row.title
+                                        conversationTitle: row.title,
+                                        sourceDeviceName: row.deviceName,
+                                        isLocal: row.isLocalDevice
                                     )
                                 } label: {
                                     Image(systemName: "arrow.up.forward.app")

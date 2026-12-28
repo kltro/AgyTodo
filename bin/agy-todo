@@ -7,6 +7,8 @@ import subprocess
 import sys
 
 DATA_FILE = os.path.expanduser("~/.gemini/todo/todos.json")
+TOMBSTONES_FILE = os.path.expanduser("~/.gemini/todo/todo_tombstones.json")
+SYNC_CONFIG_FILE = os.path.expanduser("~/.gemini/todo/sync_config.json")
 APP_PATH = "/Applications/AgyDock.app"
 LEGACY_APP_PATH = "/Applications/AgyTodo.app"
 PRIORITY_ORDER = {"urgent": 0, "high": 1, "medium": 2, "low": 3, "none": 4}
@@ -38,7 +40,59 @@ def save_data(data: dict) -> None:
     os.replace(tmp_path, DATA_FILE)
 
 
-def next_id(items: list[dict]) -> str:
+def load_tombstones() -> dict:
+    if not os.path.exists(TOMBSTONES_FILE):
+        return {}
+    try:
+        with open(TOMBSTONES_FILE, "r", encoding="utf-8") as f:
+            obj = json.load(f)
+        return obj if isinstance(obj, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_tombstones(tombstones: dict) -> None:
+    parent = os.path.dirname(TOMBSTONES_FILE)
+    os.makedirs(parent, exist_ok=True)
+    tmp_path = os.path.join(parent, f".todo_tombstones.{os.getpid()}.tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(tombstones, f, ensure_ascii=False, indent=2, sort_keys=True)
+        f.write("\n")
+    os.replace(tmp_path, TOMBSTONES_FILE)
+
+
+def load_sync_config() -> dict:
+    if not os.path.exists(SYNC_CONFIG_FILE):
+        return {}
+    try:
+        with open(SYNC_CONFIG_FILE, "r", encoding="utf-8") as f:
+            obj = json.load(f)
+        return obj if isinstance(obj, dict) else {}
+    except Exception:
+        return {}
+
+
+def next_id(items: list[dict], tombstones: dict | None = None) -> str:
+    cfg = load_sync_config()
+    if cfg.get("enabled") and cfg.get("deviceId"):
+        alnum = "".join(ch for ch in str(cfg["deviceId"]) if ch.isalnum())
+        tag = alnum[-4:].lower()
+        prefix = f"todo-{tag}-"
+        max_num = 0
+        for item in items:
+            raw = str(item.get("id", ""))
+            if raw.startswith(prefix):
+                try:
+                    max_num = max(max_num, int(raw[len(prefix):]))
+                except ValueError:
+                    pass
+        existing = {str(i.get("id", "")) for i in items}
+        tomb = tombstones or {}
+        candidate_num = max_num + 1
+        while f"{prefix}{candidate_num:03d}" in existing or f"{prefix}{candidate_num:03d}" in tomb:
+            candidate_num += 1
+        return f"{prefix}{candidate_num:03d}"
+
     max_num = 0
     for item in items:
         raw = str(item.get("id", ""))
@@ -164,7 +218,7 @@ def cmd_add(args: argparse.Namespace) -> int:
         if text.strip()
     ]
     new_item = {
-        "id": next_id(items),
+        "id": next_id(items, load_tombstones()),
         "project": project,
         "title": title,
         "priority": args.priority,
@@ -265,17 +319,30 @@ def cmd_update(args: argparse.Namespace) -> int:
 
 def cmd_delete(args: argparse.Namespace) -> int:
     data = load_data()
+    item_id = args.id.strip()
     before = len(data["items"])
-    data["items"] = [i for i in data["items"] if i.get("id") != args.id.strip()]
+    data["items"] = [i for i in data["items"] if i.get("id") != item_id]
     if len(data["items"]) == before:
         print(f"错误：未找到 ID 为 {args.id} 的待办", file=sys.stderr)
         return 1
+    tombstones = load_tombstones()
+    tombstones[item_id] = now_iso()
+    save_tombstones(tombstones)
     save_data(data)
     if args.json:
-        print(json.dumps({"deleted": args.id.strip()}, ensure_ascii=False, indent=2))
+        print(json.dumps({"deleted": item_id}, ensure_ascii=False, indent=2))
     else:
-        print(f"已删除：{args.id.strip()}")
+        print(f"已删除：{item_id}")
     return 0
+
+
+def cmd_sync(_: argparse.Namespace) -> int:
+    sync_py = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "agy_sync.py")
+    if not os.path.exists(sync_py):
+        print(f"错误：未找到同步脚本 {sync_py}", file=sys.stderr)
+        return 1
+    res = subprocess.run([sys.executable, sync_py, "sync"])
+    return res.returncode
 
 
 def cmd_open(_: argparse.Namespace) -> int:
@@ -342,6 +409,7 @@ def main() -> int:
     p_del.add_argument("--json", action="store_true")
 
     sub.add_parser("open", help="打开或前置桌面待办浮窗")
+    sub.add_parser("sync", help="执行一次多机双向同步（Token + 待办）")
 
     args = parser.parse_args()
     if args.cmd == "list":
@@ -362,6 +430,8 @@ def main() -> int:
         return cmd_delete(args)
     if args.cmd == "open":
         return cmd_open(args)
+    if args.cmd == "sync":
+        return cmd_sync(args)
     return 0
 
 

@@ -6,6 +6,7 @@ import SwiftUI
 final class TodoStore: ObservableObject {
     static let dataDirURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini/todo", isDirectory: true)
     static let dataFileURL = dataDirURL.appendingPathComponent("todos.json")
+    static let tombstonesFileURL = dataDirURL.appendingPathComponent("todo_tombstones.json")
     static let antigravityBundleID = "com.google.antigravity"
     static let modeDefaultsKey = "AgyTodoWindowMode"
     static let desktopIdleOpacityKey = "AgyTodoDesktopIdleOpacity"
@@ -101,7 +102,9 @@ final class TodoStore: ObservableObject {
     var onCountChanged: ((Int) -> Void)?
     var onWindowModeChanged: ((WindowMode) -> Void)?
     var onOpacityChanged: (() -> Void)?
+    var onLocalTodoMutated: (() -> Void)?
 
+    private(set) var tombstones: [String: String] = [:]
     private var lastKnownData: Data?
     private var lastFileSignature: (mtime: TimeInterval, size: UInt64)?
     private var dirSource: DispatchSourceFileSystemObject?
@@ -255,6 +258,7 @@ final class TodoStore: ObservableObject {
     }
 
     func reloadFromDisk() {
+        reloadTombstonesFromDisk()
         let path = Self.dataFileURL.path
         guard FileManager.default.fileExists(atPath: path) else {
             if !items.isEmpty || lastKnownData != nil || lastFileSignature != nil {
@@ -321,11 +325,60 @@ final class TodoStore: ObservableObject {
         onCountChanged?(openCount)
     }
 
+    private func reloadTombstonesFromDisk() {
+        guard let data = try? Data(contentsOf: Self.tombstonesFileURL),
+              let decoded = try? JSONDecoder().decode([String: String].self, from: data) else {
+            return
+        }
+        tombstones = decoded
+    }
+
+    private func persistTombstones() {
+        ensureStorageDirectory()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let encoded = try? encoder.encode(tombstones) else { return }
+        let tmpURL = Self.dataDirURL.appendingPathComponent(".todo_tombstones.\(ProcessInfo.processInfo.processIdentifier).tmp")
+        do {
+            try encoded.write(to: tmpURL, options: .atomic)
+            _ = try FileManager.default.replaceItemAt(Self.tombstonesFileURL, withItemAt: tmpURL)
+        } catch {
+            try? encoded.write(to: Self.tombstonesFileURL, options: .atomic)
+            try? FileManager.default.removeItem(at: tmpURL)
+        }
+    }
+
+    func applySyncedState(items newItems: [TodoItem], tombstones newTombstones: [String: String]) {
+        tombstones = newTombstones
+        persistTombstones()
+        items = newItems
+        persist()
+    }
+
     private func nowString() -> String {
         Date().ISO8601Format()
     }
 
     private func nextItemID() -> String {
+        let syncCfg = SyncConfigStore.loadOrCreate()
+        if syncCfg.enabled, !syncCfg.deviceId.isEmpty {
+            let tag = SyncConfigStore.shortDeviceTag(for: syncCfg.deviceId)
+            let prefix = "todo-\(tag)-"
+            var maxNum = 0
+            for item in items where item.id.hasPrefix(prefix) {
+                if let n = Int(item.id.dropFirst(prefix.count)) {
+                    maxNum = max(maxNum, n)
+                }
+            }
+            var candidateNum = maxNum + 1
+            let existing = Set(items.map(\.id))
+            while existing.contains(String(format: "%@%03d", prefix, candidateNum)) ||
+                  tombstones[String(format: "%@%03d", prefix, candidateNum)] != nil {
+                candidateNum += 1
+            }
+            return String(format: "%@%03d", prefix, candidateNum)
+        }
+
         var maxNum = 0
         for item in items where item.id.hasPrefix("todo-") {
             if let n = Int(item.id.dropFirst(5)) {
@@ -340,6 +393,7 @@ final class TodoStore: ObservableObject {
         items[idx].completed.toggle()
         items[idx].updatedAt = nowString()
         persist()
+        onLocalTodoMutated?()
     }
 
     func toggleChecklistItem(todoID: String, checkID: String) {
@@ -350,6 +404,7 @@ final class TodoStore: ObservableObject {
         items[todoIdx].checklist[checkIdx].done.toggle()
         items[todoIdx].updatedAt = nowString()
         persist()
+        onLocalTodoMutated?()
     }
 
     func addItem(
@@ -391,6 +446,7 @@ final class TodoStore: ObservableObject {
         )
         items.append(newItem)
         persist()
+        onLocalTodoMutated?()
     }
 
     func updateItem(
@@ -429,18 +485,27 @@ final class TodoStore: ObservableObject {
         items[idx].conversationId = conversationId.trimmingCharacters(in: .whitespacesAndNewlines)
         items[idx].updatedAt = nowString()
         persist()
+        onLocalTodoMutated?()
     }
 
     func deleteItem(id: String) {
+        tombstones[id] = nowString()
+        persistTombstones()
         items.removeAll { $0.id == id }
         persist()
+        onLocalTodoMutated?()
     }
 
     func jumpToConversation(item: TodoItem) {
         jumpToConversation(conversationId: item.conversationId, conversationTitle: item.conversationTitle)
     }
 
-    func jumpToConversation(conversationId: String, conversationTitle: String) {
+    func jumpToConversation(
+        conversationId: String,
+        conversationTitle: String,
+        sourceDeviceName: String = "",
+        isLocal: Bool = true
+    ) {
         let copyText = conversationTitle.isEmpty ? conversationId : conversationTitle
         guard !copyText.isEmpty else {
             bannerMessage = "未关联来源对话"
@@ -448,6 +513,12 @@ final class TodoStore: ObservableObject {
         }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(copyText, forType: .string)
+
+        if !isLocal {
+            let dev = sourceDeviceName.isEmpty ? "其他设备" : sourceDeviceName
+            bannerMessage = "已复制「\(copyText)」（该对话记录于 \(dev)）"
+            return
+        }
 
         bannerMessage = "已复制「\(copyText)」· 请在 Antigravity 按 ⌘K 粘贴回车定位"
 

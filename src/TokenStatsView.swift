@@ -338,9 +338,21 @@ struct TokenStatsView: View {
                                 .frame(width: ceil(14 * fontScale), alignment: .center)
 
                             VStack(alignment: .leading, spacing: 1.5) {
-                                Text(row.title)
-                                    .dockFont(11.5, weight: .medium)
-                                    .lineLimit(1)
+                                HStack(spacing: 5) {
+                                    Text(row.title)
+                                        .dockFont(11.5, weight: .medium)
+                                        .lineLimit(1)
+                                    if !row.isLocalDevice && !row.deviceName.isEmpty {
+                                        Text(row.deviceName)
+                                            .dockFont(9, weight: .medium, maxScale: 1.1)
+                                            .foregroundStyle(.secondary)
+                                            .padding(.horizontal, 4.5)
+                                            .padding(.vertical, 1)
+                                            .background(Color.primary.opacity(0.08))
+                                            .clipShape(Capsule())
+                                            .lineLimit(1)
+                                    }
+                                }
                                 HStack(spacing: 6) {
                                     Text(TokenFormat.chineseCompact(row.totals.totalTokens))
                                         .dockFont(10.5, weight: .semibold, role: .rounded)
@@ -361,7 +373,9 @@ struct TokenStatsView: View {
                             Button {
                                 todoStore.jumpToConversation(
                                     conversationId: row.conversationId,
-                                    conversationTitle: row.title
+                                    conversationTitle: row.title,
+                                    sourceDeviceName: row.deviceName,
+                                    isLocal: row.isLocalDevice
                                 )
                             } label: {
                                 Image(systemName: "arrow.up.forward.app")

@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-enum TodoPriority: String, Codable, CaseIterable, Identifiable {
+enum TodoPriority: String, Codable, CaseIterable, Identifiable, Sendable {
     case urgent
     case high
     case medium
@@ -41,19 +41,19 @@ enum TodoPriority: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-struct ChecklistItem: Codable, Identifiable, Equatable {
+struct ChecklistItem: Codable, Identifiable, Equatable, Sendable {
     var id: String
     var text: String
     var done: Bool
 }
 
-struct ExternalLink: Codable, Identifiable, Equatable {
+struct ExternalLink: Codable, Identifiable, Equatable, Sendable {
     var id: String { "\(title)|\(url)" }
     var title: String
     var url: String
 }
 
-struct TodoItem: Codable, Identifiable, Equatable {
+struct TodoItem: Codable, Identifiable, Equatable, Sendable {
     var id: String
     var project: String
     var title: String
@@ -277,7 +277,7 @@ enum MessageChartDimension: String, CaseIterable, Identifiable {
     }
 }
 
-struct TokenTotals: Codable, Equatable {
+struct TokenTotals: Codable, Equatable, Sendable {
     var calls: Int = 0
     var inputTokens: Int64 = 0
     var cacheReadTokens: Int64 = 0
@@ -332,6 +332,8 @@ struct ConversationTokenRow: Identifiable, Equatable {
     var conversationId: String
     var title: String
     var totals: TokenTotals
+    var deviceName: String = ""
+    var isLocalDevice: Bool = true
 
     var id: String { conversationId }
 }
@@ -451,6 +453,8 @@ struct ConversationUsageRow: Identifiable, Equatable {
     var share: Double
     var activeSeconds: Double
     var topModels: [ModelSharePair]
+    var deviceName: String = ""
+    var isLocalDevice: Bool = true
 
     var id: String { conversationId }
 }
@@ -503,7 +507,7 @@ struct MultiLineChartSnapshot: Equatable {
     var series: [LineChartSeries] = []
 }
 
-struct ActiveInterval: Codable, Equatable {
+struct ActiveInterval: Codable, Equatable, Sendable {
     var start: Double
     var end: Double
 }

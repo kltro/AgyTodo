@@ -3,6 +3,7 @@ import SwiftUI
 struct TokenDashboardView: View {
     @ObservedObject var tokenStore: TokenStore
     @ObservedObject var todoStore: TodoStore
+    @ObservedObject var syncManager: SyncManager
     @State private var hoveredSubTab: TokenSubTab? = nil
 
     var body: some View {
@@ -85,7 +86,9 @@ struct TokenDashboardView: View {
 
             Spacer(minLength: 4)
 
-            if tokenStore.subTab == .stats, !tokenStore.snapshot.dailyRows.isEmpty {
+            if tokenStore.availableDevices.count > 1 {
+                deviceFilterMenu
+            } else if tokenStore.subTab == .stats, !tokenStore.snapshot.dailyRows.isEmpty {
                 Text("\(tokenStore.snapshot.dailyRows.count) 天有记录")
                     .dockFont(10.5, weight: .medium, role: .rounded, maxScale: 1.12)
                     .monospacedDigit()
@@ -103,6 +106,65 @@ struct TokenDashboardView: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
+    }
+
+    private var deviceFilterMenu: some View {
+        let selectedName: String = {
+            if let sel = tokenStore.selectedDeviceId,
+               let dev = tokenStore.availableDevices.first(where: { $0.id == sel }) {
+                return dev.name
+            }
+            return "全部设备 (\(tokenStore.availableDevices.count))"
+        }()
+
+        return Menu {
+            Button {
+                tokenStore.selectedDeviceId = nil
+            } label: {
+                HStack {
+                    Text("全部设备（合并汇总）")
+                    if tokenStore.selectedDeviceId == nil {
+                        Image(systemName: "checkmark")
+                    }
+                }
+            }
+            Divider()
+            ForEach(tokenStore.availableDevices) { dev in
+                Button {
+                    tokenStore.selectedDeviceId = dev.id
+                } label: {
+                    HStack {
+                        Text(dev.isLocal ? "\(dev.name)（本机）" : "\(dev.name)（\(dev.platform)）")
+                        if tokenStore.selectedDeviceId == dev.id {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "desktopcomputer")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(tokenStore.selectedDeviceId == nil ? Color.accentColor : Color.secondary)
+                Text(selectedName)
+                    .dockFont(10.5, weight: .medium, role: .rounded, maxScale: 1.12)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3.5)
+            .background(Color.primary.opacity(0.07))
+            .clipShape(Capsule())
+            .overlay(
+                Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.6)
+            )
+            .contentShape(Capsule())
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     // MARK: - 统计子页筛选（今日 / 近 7 天 / 近 30 天 / 全部）
@@ -205,12 +267,12 @@ struct TokenDashboardView: View {
 
     private var footerBar: some View {
         HStack(spacing: 8) {
-            if tokenStore.isScanning {
-                Text("正在增量扫描…")
+            if tokenStore.isScanning || syncManager.isSyncing {
+                Text(syncManager.isSyncing ? "正在云同步…" : "正在增量扫描…")
                     .dockFont(10.5)
                     .foregroundStyle(.secondary)
             } else {
-                Text("本地 \(tokenStore.overview.totalConversations) 会话 · \(tokenStore.lastUpdatedText)")
+                Text("\(tokenStore.scopeBadgeText) · \(tokenStore.lastUpdatedText)")
                     .dockFont(10.5)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
@@ -218,6 +280,21 @@ struct TokenDashboardView: View {
             }
 
             Spacer(minLength: 4)
+
+            if syncManager.config.enabled {
+                Button {
+                    syncManager.syncNow(force: true)
+                } label: {
+                    Image(systemName: syncManager.lastSyncError != nil ? "exclamationmark.icloud" : "icloud.and.arrow.up.down")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(syncManager.lastSyncError != nil ? Color.orange : Color.accentColor)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(syncManager.isSyncing)
+                .help(syncManager.lastSyncError ?? "立即与 Google Drive 同步（\(syncManager.lastSyncedText)）")
+            }
 
             Button {
                 let text = tokenStore.buildSummaryText()

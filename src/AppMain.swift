@@ -22,6 +22,7 @@ final class DockWindow: NSWindow {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let store = TodoStore()
     private let tokenStore = TokenStore()
+    private let syncManager = SyncManager()
     private var window: DockWindow?
     private var statusItem: NSStatusItem?
     private var isWindowFocused = false
@@ -49,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        syncManager.bind(todoStore: store, tokenStore: tokenStore)
         setupStatusItem()
         setupWindow()
         store.onCountChanged = { [weak self] count in
@@ -60,9 +62,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         store.onOpacityChanged = { [weak self] in
             self?.updateWindowOpacity(animated: false)
         }
+        store.onLocalTodoMutated = { [weak self] in
+            self?.syncManager.markLocalTodoMutated()
+        }
         updateStatusItemTitle(count: store.openCount)
         showWindow(activateApp: store.windowMode != .desktop)
         isWindowReady = true
+        if syncManager.config.enabled {
+            syncManager.syncIfNeeded(minInterval: 0)
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -126,6 +134,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         menu.addItem(.separator())
+        let syncTitle = syncManager.isSyncing ? "正在云同步…" : "立即云同步 (Google Drive)"
+        let syncItem = NSMenuItem(title: syncTitle, action: #selector(menuSyncNow), keyEquivalent: "")
+        syncItem.isEnabled = !syncManager.isSyncing
+        menu.addItem(syncItem)
         menu.addItem(NSMenuItem(title: "重置外观设置（透明度 / 字号 / 字体）", action: #selector(menuResetOpacity), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "打开数据目录 (~/.gemini/todo)", action: #selector(menuOpenDataDir), keyEquivalent: ""))
         menu.addItem(.separator())
@@ -147,7 +159,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if section == .token {
             tokenStore.refreshIfNeeded()
         }
+        syncManager.syncIfNeeded()
         showWindow(activateApp: true)
+    }
+
+    @objc private func menuSyncNow() {
+        syncManager.syncNow(force: true)
     }
 
     @objc private func menuSelectMode(_ sender: NSMenuItem) {
@@ -193,6 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let rootView = AgyDockRootView(
             store: store,
             tokenStore: tokenStore,
+            syncManager: syncManager,
             onMinimize: { [weak self] in
                 self?.window?.orderOut(nil)
             },
@@ -280,6 +298,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if store.activeSection == .token {
             tokenStore.refreshIfNeeded()
         }
+        syncManager.syncIfNeeded()
     }
 
     func windowDidResignKey(_ notification: Notification) {

@@ -143,6 +143,14 @@ final class TokenStore: ObservableObject {
     @Published var isScanning: Bool = false
     @Published var lastError: String? = nil
     @Published var lastUpdatedAt: Date? = nil
+    @Published var availableDevices: [SyncedDeviceInfo] = []
+    @Published var selectedDeviceId: String? = nil {
+        didSet {
+            if selectedDeviceId != oldValue {
+                rebuildAll()
+            }
+        }
+    }
 
     @Published var snapshot: TokenSnapshot = .empty(range: .last7Days)
     @Published var overview: TokenOverviewStats = TokenOverviewStats()
@@ -154,9 +162,14 @@ final class TokenStore: ObservableObject {
     @Published var toolActivityChart: MultiLineChartSnapshot = MultiLineChartSnapshot()
     @Published var messageActivityChart: MultiLineChartSnapshot = MultiLineChartSnapshot()
 
-    private var cachedFiles: [String: CachedTranscriptEntry] = [:]
-    private var conversationTitles: [String: String] = [:]
-    private var conversationParents: [String: String] = [:]
+    private var localFiles: [String: CachedTranscriptEntry] = [:]
+    private var localTitles: [String: String] = [:]
+    private var localParents: [String: String] = [:]
+    private var remoteSnapshots: [DeviceTokenSnapshot] = []
+    private var activeFiles: [String: CachedTranscriptEntry] = [:]
+    private var activeTitles: [String: String] = [:]
+    private var activeParents: [String: String] = [:]
+    private var activeOrigins: [String: (name: String, isLocal: Bool)] = [:]
     private var hasLoadedOnce = false
     private let scanQueue = DispatchQueue(label: "com.agydock.token-scanner", qos: .utility)
 
@@ -180,17 +193,47 @@ final class TokenStore: ObservableObject {
 
         scanQueue.async { [weak self] in
             let result = Self.performScan(forceFullRescan: forceFullRescan)
+            let syncConfig = SyncConfigStore.loadOrCreate()
+            let remotes = syncConfig.enabled ? Self.loadRemoteDeviceSnapshots(excluding: syncConfig.deviceId) : []
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.cachedFiles = result.files
-                self.conversationTitles = result.titles
-                self.conversationParents = result.parents
+                self.localFiles = result.files
+                self.localTitles = result.titles
+                self.localParents = result.parents
+                self.remoteSnapshots = remotes
                 self.lastError = result.errorMessage
                 self.lastUpdatedAt = Date()
                 self.isScanning = false
                 self.rebuildAll()
             }
         }
+    }
+
+    func exportLocalDeviceSnapshot(config: SyncConfig) -> DeviceTokenSnapshot {
+        if !hasLoadedOnce && localFiles.isEmpty {
+            let result = Self.performScan(forceFullRescan: false)
+            localFiles = result.files
+            localTitles = result.titles
+            localParents = result.parents
+            lastUpdatedAt = Date()
+            hasLoadedOnce = true
+        }
+        return DeviceTokenSnapshot(
+            version: 1,
+            deviceId: config.deviceId,
+            deviceName: config.deviceName,
+            platform: "macOS",
+            updatedAt: Date().ISO8601Format(),
+            files: localFiles,
+            titles: localTitles,
+            parents: localParents
+        )
+    }
+
+    func reloadRemoteDeviceSnapshots() {
+        let syncConfig = SyncConfigStore.loadOrCreate()
+        remoteSnapshots = syncConfig.enabled ? Self.loadRemoteDeviceSnapshots(excluding: syncConfig.deviceId) : []
+        rebuildAll()
     }
 
     func stepWindow(delta: Int) {
@@ -211,15 +254,37 @@ final class TokenStore: ObservableObject {
         return "更新于 \(formatted)"
     }
 
+    var scopeBadgeText: String {
+        if availableDevices.count <= 1 {
+            return "本地 \(overview.totalConversations) 会话"
+        }
+        if let sel = selectedDeviceId,
+           let dev = availableDevices.first(where: { $0.id == sel }) {
+            return "\(dev.name) · \(overview.totalConversations) 会话"
+        }
+        return "全部 \(availableDevices.count) 台设备 · \(overview.totalConversations) 会话"
+    }
+
     func buildSummaryText() -> String {
+        let scopeTitle: String = {
+            if availableDevices.count <= 1 {
+                return "Antigravity"
+            }
+            if let sel = selectedDeviceId,
+               let dev = availableDevices.first(where: { $0.id == sel }) {
+                return "Antigravity（\(dev.name)）"
+            }
+            return "Antigravity（全部 \(availableDevices.count) 台设备）"
+        }()
+
         if subTab == .stats {
             let s = snapshot
             var lines: [String] = []
-            lines.append("Antigravity Token 统计（\(s.range.label)）")
+            lines.append("\(scopeTitle) Token 统计（\(s.range.label)）")
             lines.append("- 总 Token：\(TokenFormat.exact(s.totals.totalTokens))（\(TokenFormat.chineseCompact(s.totals.totalTokens))）")
             lines.append("- 净消耗（新输入+输出）：\(TokenFormat.exact(s.totals.netTokens))（入 \(TokenFormat.exact(s.totals.inputTokens)) · 出 \(TokenFormat.exact(s.totals.outputTokens))）")
             lines.append("- 缓存读取：\(TokenFormat.exact(s.totals.cacheReadTokens))（命中率 \(TokenFormat.percent(s.totals.cacheHitRate))）")
-            lines.append("- 调用次数：\(TokenFormat.exactInt(s.totals.calls)) · 覆盖会话：\(s.activeConversationCount)（本地共 \(s.totalConversationCount)）")
+            lines.append("- 调用次数：\(TokenFormat.exactInt(s.totals.calls)) · 覆盖会话：\(s.activeConversationCount)（共 \(s.totalConversationCount)）")
 
             if !s.dailyRows.isEmpty {
                 lines.append("")
@@ -241,7 +306,7 @@ final class TokenStore: ObservableObject {
 
         let o = overview
         var lines: [String] = []
-        lines.append("Antigravity 使用统计（本地 \(o.totalConversations) 个会话）")
+        lines.append("\(scopeTitle) 使用统计（共 \(o.totalConversations) 个会话）")
         lines.append("- 累计 Token：\(TokenFormat.chineseCompact(o.totalTokens))（\(TokenFormat.exact(o.totalTokens))）")
         lines.append("- 净消耗（新输入+输出）：\(TokenFormat.chineseCompact(o.netTokens))（入 \(TokenFormat.chineseCompact(o.inputTokens)) · 出 \(TokenFormat.chineseCompact(o.outputTokens))）")
         lines.append("- 峰值日：\(o.peakDay)（\(TokenFormat.chineseCompact(o.peakDayTokens))）")
@@ -282,17 +347,36 @@ final class TokenStore: ObservableObject {
     }
 
     private func rebuildAll() {
+        let syncConfig = SyncConfigStore.loadOrCreate()
+        let merged = Self.mergeDeviceData(
+            localFiles: localFiles,
+            localTitles: localTitles,
+            localParents: localParents,
+            remoteSnapshots: syncConfig.enabled ? remoteSnapshots : [],
+            selfConfig: syncConfig,
+            selectedDeviceId: selectedDeviceId,
+            localUpdatedAt: lastUpdatedAt
+        )
+        availableDevices = merged.devices
+        if let sel = selectedDeviceId, !merged.devices.contains(where: { $0.id == sel }) {
+            selectedDeviceId = nil
+        }
+        activeFiles = merged.files
+        activeTitles = merged.titles
+        activeParents = merged.parents
+        activeOrigins = merged.originByRoot
+
         rebuildRangeSnapshot()
         let built = Self.buildOverviewBundle(
-            files: cachedFiles,
-            titles: conversationTitles,
-            parents: conversationParents
+            files: activeFiles,
+            titles: activeTitles,
+            parents: activeParents
         )
         overview = built.overview
         heatmapWeeks = built.heatmapWeeks
         weeklyBars = built.weeklyBars
         cumulativePoints = built.cumulativePoints
-        weeklyGroups = Self.buildWeeklyGroups(files: cachedFiles, parents: conversationParents)
+        weeklyGroups = Self.buildWeeklyGroups(files: activeFiles, parents: activeParents)
         rebuildAnalysis()
         rebuildToolChart()
         rebuildMessageChart()
@@ -300,9 +384,10 @@ final class TokenStore: ObservableObject {
 
     private func rebuildRangeSnapshot() {
         snapshot = Self.aggregateRange(
-            files: cachedFiles,
-            titles: conversationTitles,
-            parents: conversationParents,
+            files: activeFiles,
+            titles: activeTitles,
+            parents: activeParents,
+            origins: activeOrigins,
             range: selectedRange,
             updatedAt: lastUpdatedAt
         )
@@ -310,9 +395,10 @@ final class TokenStore: ObservableObject {
 
     private func rebuildAnalysis() {
         analysis = Self.buildAnalysisSnapshot(
-            files: cachedFiles,
-            titles: conversationTitles,
-            parents: conversationParents,
+            files: activeFiles,
+            titles: activeTitles,
+            parents: activeParents,
+            origins: activeOrigins,
             window: analysisWindow,
             offset: windowOffset,
             dimension: analysisDimension
@@ -320,13 +406,13 @@ final class TokenStore: ObservableObject {
     }
 
     private func rebuildToolChart() {
-        toolActivityChart = Self.buildToolActivityChart(files: cachedFiles, window: toolWindow)
+        toolActivityChart = Self.buildToolActivityChart(files: activeFiles, window: toolWindow)
     }
 
     private func rebuildMessageChart() {
         messageActivityChart = Self.buildMessageActivityChart(
-            files: cachedFiles,
-            parents: conversationParents,
+            files: activeFiles,
+            parents: activeParents,
             window: messageWindow,
             dimension: messageDimension
         )
@@ -893,10 +979,165 @@ final class TokenStore: ObservableObject {
         return sorted[idx]
     }
 
+    private nonisolated static func loadRemoteDeviceSnapshots(excluding selfDeviceId: String) -> [DeviceTokenSnapshot] {
+        let fm = FileManager.default
+        guard let urls = try? fm.contentsOfDirectory(
+            at: SyncConfigStore.devicesDirURL,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+        let decoder = JSONDecoder()
+        var out: [DeviceTokenSnapshot] = []
+        for url in urls where url.pathExtension.lowercased() == "json" {
+            let stem = url.deletingPathExtension().lastPathComponent
+            if stem == selfDeviceId {
+                continue
+            }
+            if let data = try? Data(contentsOf: url),
+               let snap = try? decoder.decode(DeviceTokenSnapshot.self, from: data) {
+                out.append(snap)
+            }
+        }
+        return out
+    }
+
+    private nonisolated static func mergeDeviceData(
+        localFiles: [String: CachedTranscriptEntry],
+        localTitles: [String: String],
+        localParents: [String: String],
+        remoteSnapshots: [DeviceTokenSnapshot],
+        selfConfig: SyncConfig,
+        selectedDeviceId: String?,
+        localUpdatedAt: Date?
+    ) -> (
+        files: [String: CachedTranscriptEntry],
+        titles: [String: String],
+        parents: [String: String],
+        originByRoot: [String: (name: String, isLocal: Bool)],
+        devices: [SyncedDeviceInfo]
+    ) {
+        let localUpdatedISO = (localUpdatedAt ?? Date()).ISO8601Format()
+        var devices: [SyncedDeviceInfo] = [
+            SyncedDeviceInfo(
+                id: selfConfig.deviceId,
+                name: selfConfig.deviceName,
+                platform: "macOS",
+                updatedAt: localUpdatedISO,
+                conversationCount: localFiles.count,
+                isLocal: true
+            )
+        ]
+        for snap in remoteSnapshots.sorted(by: { $0.deviceName.localizedCaseInsensitiveCompare($1.deviceName) == .orderedAscending }) {
+            devices.append(
+                SyncedDeviceInfo(
+                    id: snap.deviceId,
+                    name: snap.deviceName,
+                    platform: snap.platform,
+                    updatedAt: snap.updatedAt,
+                    conversationCount: snap.files.count,
+                    isLocal: false
+                )
+            )
+        }
+
+        var mergedFiles: [String: CachedTranscriptEntry] = [:]
+        var mergedTitles: [String: String] = [:]
+        var mergedParents: [String: String] = [:]
+        var convOrigin: [String: (name: String, isLocal: Bool, size: UInt64)] = [:]
+
+        func absorb(
+            files: [String: CachedTranscriptEntry],
+            titles: [String: String],
+            parents: [String: String],
+            deviceName: String,
+            isLocal: Bool
+        ) {
+            for (k, v) in parents where !v.isEmpty && mergedParents[k] == nil {
+                mergedParents[k] = v
+            }
+            for (k, v) in titles where !v.isEmpty && mergedTitles[k] == nil {
+                mergedTitles[k] = v
+            }
+            for (convId, entry) in files {
+                if let existing = mergedFiles[convId] {
+                    if entry.fileSize > existing.fileSize {
+                        mergedFiles[convId] = entry
+                        convOrigin[convId] = (deviceName, isLocal, entry.fileSize)
+                        if let t = titles[convId], !t.isEmpty {
+                            mergedTitles[convId] = t
+                        }
+                        if let p = parents[convId], !p.isEmpty {
+                            mergedParents[convId] = p
+                        }
+                    } else if entry.fileSize == existing.fileSize && isLocal {
+                        convOrigin[convId] = (deviceName, true, entry.fileSize)
+                    }
+                } else {
+                    mergedFiles[convId] = entry
+                    convOrigin[convId] = (deviceName, isLocal, entry.fileSize)
+                }
+            }
+        }
+
+        if let sel = selectedDeviceId {
+            if sel == selfConfig.deviceId {
+                absorb(
+                    files: localFiles,
+                    titles: localTitles,
+                    parents: localParents,
+                    deviceName: selfConfig.deviceName,
+                    isLocal: true
+                )
+            } else if let target = remoteSnapshots.first(where: { $0.deviceId == sel }) {
+                absorb(
+                    files: target.files,
+                    titles: target.titles,
+                    parents: target.parents,
+                    deviceName: target.deviceName,
+                    isLocal: false
+                )
+            }
+        } else {
+            absorb(
+                files: localFiles,
+                titles: localTitles,
+                parents: localParents,
+                deviceName: selfConfig.deviceName,
+                isLocal: true
+            )
+            for snap in remoteSnapshots {
+                absorb(
+                    files: snap.files,
+                    titles: snap.titles,
+                    parents: snap.parents,
+                    deviceName: snap.deviceName,
+                    isLocal: false
+                )
+            }
+        }
+
+        var originByRoot: [String: (name: String, isLocal: Bool)] = [:]
+        for (convId, info) in convOrigin {
+            let rootId = resolveRootConversationID(for: convId, parents: mergedParents)
+            if let existing = originByRoot[rootId] {
+                if !existing.isLocal && info.isLocal {
+                    originByRoot[rootId] = (info.name, true)
+                }
+            } else {
+                originByRoot[rootId] = (info.name, info.isLocal)
+            }
+        }
+
+        return (mergedFiles, mergedTitles, mergedParents, originByRoot, devices)
+    }
+
     private nonisolated static func buildAnalysisSnapshot(
         files: [String: CachedTranscriptEntry],
         titles: [String: String],
         parents: [String: String],
+        origins: [String: (name: String, isLocal: Bool)] = [:],
         window: TokenAnalysisWindow,
         offset: Int,
         dimension: TokenAnalysisDimension
@@ -1078,13 +1319,16 @@ final class TokenStore: ObservableObject {
                     .prefix(3)
                     .map { ModelSharePair(model: $0.key, tokens: $0.value) }
                 let activeSecs = mergedDuration(of: convIntervals[rootId] ?? [])
+                let origin = origins[rootId]
                 return ConversationUsageRow(
                     conversationId: rootId,
                     title: title,
                     totals: totals,
                     share: Double(totals.totalTokens) / Double(denom),
                     activeSeconds: activeSecs,
-                    topModels: topModels
+                    topModels: topModels,
+                    deviceName: origin?.name ?? "",
+                    isLocalDevice: origin?.isLocal ?? true
                 )
             }
             .sorted { $0.totals.totalTokens > $1.totals.totalTokens }
@@ -1112,6 +1356,7 @@ final class TokenStore: ObservableObject {
         files: [String: CachedTranscriptEntry],
         titles: [String: String],
         parents: [String: String],
+        origins: [String: (name: String, isLocal: Bool)] = [:],
         range: TokenRange,
         updatedAt: Date?
     ) -> TokenSnapshot {
@@ -1188,7 +1433,14 @@ final class TokenStore: ObservableObject {
         let topConversations: [ConversationTokenRow] = byRootConv
             .map { rootId, totals in
                 let title = titles[rootId] ?? String(rootId.prefix(8))
-                return ConversationTokenRow(conversationId: rootId, title: title, totals: totals)
+                let origin = origins[rootId]
+                return ConversationTokenRow(
+                    conversationId: rootId,
+                    title: title,
+                    totals: totals,
+                    deviceName: origin?.name ?? "",
+                    isLocalDevice: origin?.isLocal ?? true
+                )
             }
             .sorted { a, b in
                 a.totals.totalTokens > b.totals.totalTokens
