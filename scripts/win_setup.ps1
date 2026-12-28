@@ -58,6 +58,7 @@ if ($RegisterScheduledTask) {
     Write-Host "已注册 Windows 计划任务 '$taskName'（每 5 分钟自动同步一次）。" -ForegroundColor Green
 } else {
     Write-Host "同步已完成。可随时运行：`"$($pythonCmd.Source)`" `"$SyncPy`" sync / todos [--local-only] / stats" -ForegroundColor Green
+    Write-Host "启动 Windows 桌面图形界面：powershell -ExecutionPolicy Bypass -File windows\launch.ps1（或直接下载 Release 中的 AgyDock.exe）" -ForegroundColor Cyan
     Write-Host "如需仅同步 Token（不同步待办），可加参数 -NoSyncTodos 或运行 agy_sync.py sync --no-sync-todos。" -ForegroundColor Gray
     Write-Host "如需开启每 5 分钟后台定时同步，可附加参数 -RegisterScheduledTask 重新运行本脚本。" -ForegroundColor Gray
 }

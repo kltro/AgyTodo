@@ -1,6 +1,6 @@
 # AgyDock（原 AgyTodo）
 
-轻量级、纯本地、零第三方服务依赖的 macOS 原生 SwiftUI 双板块桌面浮窗应用与 CLI 工具，专为与 Google Antigravity 协同工作流设计，集成 **「待办」** 与 **「Token 统计」** 两大板块。
+轻量级、纯本地、零第三方服务依赖的跨平台（macOS 原生 SwiftUI + Windows Edge WebView2 桌面浮窗）双板块工具与 CLI，专为与 Google Antigravity 协同工作流设计，集成 **「待办」** 与 **「Token 统计」** 两大板块。
 
 ## 特性
 
@@ -35,6 +35,14 @@
 │   ├── build.sh                    # 一键生成图标、编译、签名并安装至 /Applications/AgyDock.app
 │   ├── gen_icon.swift              # 生成矢量圆角图标集
 │   └── win_setup.ps1               # Windows 一键初始化与可选定时同步任务配置脚本
+├── windows/
+│   ├── agydock_win.py              # Windows 原生 WebView2 浮窗 + 系统托盘 + Win32 置顶/贴桌面层/透明度
+│   ├── backend.py                  # 本地聚合/待办 CRUD/云同步调度与随机端口本地 HTTP API
+│   ├── build_win.ps1               # Windows PyInstaller 一键打包 AgyDock.exe 脚本
+│   ├── gen_icon.py                 # 生成 Windows 多分辨率 app.ico
+│   ├── launch.ps1                  # Windows 源码一键启动桌面界面脚本
+│   ├── requirements.txt            # Windows 端依赖（pywebview / pystray / Pillow / pyinstaller）
+│   └── ui/                         # 离线单页前端（index.html / styles.css / app.js）
 └── src/
     ├── AppMain.swift               # 窗口管理、三态层级、焦点/悬停透明度与菜单栏入口
     ├── Models.swift                # 待办与 Token 数据模型、格式化工具与项目配色映射
@@ -103,17 +111,20 @@ chmod +x scripts/build.sh
    - Mac：`brew install rclone && rclone config`
    - Windows：`winget install Rclone.Rclone` 后运行 `rclone config`（或直接运行 `scripts/win_setup.ps1`）
 2. **Mac 端启用与待办显示控制**：打开 AgyDock 顶栏右上角设置弹窗 → 切换到 **「云同步」** → 填写设备显示名 → 打开 **「启用 Google Drive 多机同步」** 并点击 **「立即同步」**；可按需独立开关 **「同步待办事项」**（关闭则只同步 Token）以及在待办页顶栏一键切换 **「全设备 / 仅本机」**（非本机待办自动标注来源设备）。
-3. **Windows 端接入**：同步仓库代码后执行：
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\win_setup.ps1
-   # 如希望 Windows 只同步 Token、不拉取/上传待办，可加上 -NoSyncTodos：
-   # powershell -ExecutionPolicy Bypass -File scripts\win_setup.ps1 -NoSyncTodos
+3. **Windows 端接入与桌面界面**：
+   - **直接下载运行**：从 [GitHub Releases](https://github.com/kltro/AgyTodo/releases) 下载 `AgyDock-v<version>-Windows-x64.zip`，解压后双击运行 `AgyDock.exe`（支持托盘常驻、深浅色外观、`全设备 / 仅本机`、Token 三子页与云同步设置面板）。
+   - **或从源码运行 / 本地打包**：
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File scripts\win_setup.ps1
+     # 启动 Windows 桌面图形界面（首次自动安装依赖，托盘后台运行）
+     powershell -ExecutionPolicy Bypass -File windows\launch.ps1
+     # 或本地打包成独立 AgyDock.exe：
+     # powershell -ExecutionPolicy Bypass -File windows\build_win.ps1
 
-   # 查看统一待办（--local-only 只看本机）与多机统计
-   python scripts\agy_sync.py todos
-   python scripts\agy_sync.py todos --local-only
-   python scripts\agy_sync.py stats --days 7
-   ```
+     # 命令行工具也可随时使用：
+     python scripts\agy_sync.py todos [--local-only]
+     python scripts\agy_sync.py stats --days 7
+     ```
 
 ## 数据文件格式（`~/.gemini/todo/todos.json`）
 

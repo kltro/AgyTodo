@@ -1,6 +1,9 @@
 .DS_Store
 build/
+dist/
+*.spec
 *.icns
+*.ico
 *.iconset/
 *.tmp
 __pycache__/

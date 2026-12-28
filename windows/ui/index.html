@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="agydock-token" content="__AGYDOCK_TOKEN__" />
+  <title>AgyDock</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="header-bar">
+      <div class="section-switcher" id="sectionSwitcher">
+        <button type="button" class="section-btn active" data-section="todo" id="btnSectionTodo">
+          <span class="ico-svg" aria-hidden="true">☑</span>
+          <span>待办</span>
+          <span class="badge-pill" id="todoOpenBadge">0</span>
+        </button>
+        <button type="button" class="section-btn" data-section="token" id="btnSectionToken">
+          <span class="ico-svg" aria-hidden="true">📊</span>
+          <span>Token</span>
+        </button>
+      </div>
+
+      <div class="header-spacer"></div>
+
+      <button type="button" class="mode-pill" id="btnWindowMode" title="点击切换窗口层级：普通窗口 / 始终置顶 / 贴桌面层">
+        <span id="windowModeIcon">▣</span>
+        <span id="windowModeLabel">普通窗口</span>
+      </button>
+
+      <button type="button" class="icon-btn" id="btnSettings" title="外观与云同步设置">◐</button>
+
+      <div id="todoHeaderActions" class="header-actions">
+        <button type="button" class="icon-btn" id="btnToggleCompleted" title="显示已完成">✓</button>
+        <button type="button" class="icon-btn" id="btnNewTodo" title="新建待办">＋</button>
+      </div>
+
+      <div id="tokenHeaderActions" class="header-actions hidden">
+        <button type="button" class="icon-btn" id="btnRefreshToken" title="刷新 Token 统计（按住 Alt 点击可强制全量重扫）">↻</button>
+      </div>
+
+      <button type="button" class="icon-btn" id="btnMinimize" title="收起到系统托盘">—</button>
+    </header>
+
+    <div id="bannerBar" class="banner-bar hidden">
+      <span class="banner-text" id="bannerText"></span>
+      <button type="button" class="icon-mini" id="btnDismissBanner" aria-label="关闭提示">✕</button>
+    </div>
+
+    <!-- 待办板块 -->
+    <main id="todoSection" class="section-body">
+      <div class="project-tabs-bar">
+        <div class="project-chips-scroll" id="projectChipsScroll"></div>
+        <button type="button" class="remote-filter-pill hidden" id="btnRemoteFilter" title="切换显示全部设备 / 仅本机待办">
+          <span id="remoteFilterIcon">🖥</span>
+          <span id="remoteFilterLabel">全设备</span>
+        </button>
+        <button type="button" class="picker-pill" id="btnProjectPicker" title="查看或搜索全部项目">
+          <span>▾</span>
+          <span id="projectCountBadge">0</span>
+        </button>
+      </div>
+      <div class="hairline"></div>
+      <div class="scroll-content" id="todoListScroll"></div>
+    </main>
+
+    <!-- Token 板块 -->
+    <main id="tokenSection" class="section-body hidden">
+      <div class="token-subbar">
+        <div class="seg-control" id="tokenSubTabs">
+          <button type="button" class="seg-btn active" data-subtab="stats">统计</button>
+          <button type="button" class="seg-btn" data-subtab="overview">概览</button>
+          <button type="button" class="seg-btn" data-subtab="analysis">分析</button>
+        </div>
+        <div class="header-spacer"></div>
+        <div id="tokenRightMeta"></div>
+      </div>
+
+      <div id="tokenRangeBar" class="range-tabs-bar">
+        <button type="button" class="chip-pill" data-range="today">今日</button>
+        <button type="button" class="chip-pill active" data-range="last7Days">近 7 天</button>
+        <button type="button" class="chip-pill" data-range="last30Days">近 30 天</button>
+        <button type="button" class="chip-pill" data-range="all">全部</button>
+      </div>
+
+      <div id="tokenErrorBanner" class="error-banner hidden">
+        <span id="tokenErrorText"></span>
+        <button type="button" class="icon-mini" id="btnDismissTokenErr">✕</button>
+      </div>
+
+      <div class="hairline"></div>
+      <div class="scroll-content" id="tokenScrollContent"></div>
+      <div class="hairline"></div>
+
+      <footer class="token-footer">
+        <span class="footer-status" id="tokenFooterStatus">准备中…</span>
+        <div class="footer-actions">
+          <button type="button" class="icon-btn hidden" id="btnFooterCloudSync" title="立即与 Google Drive 同步">☁</button>
+          <button type="button" class="btn-secondary-sm" id="btnCopySummary">复制汇总</button>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <!-- ◐ 设置浮层（外观 | 云同步） -->
+  <div id="settingsPopover" class="popover-panel hidden" role="dialog" aria-label="外观与云同步设置">
+    <div class="popover-header">
+      <span class="popover-title">设置</span>
+      <div class="seg-control compact">
+        <button type="button" class="seg-btn active" data-stab="appearance">外观</button>
+        <button type="button" class="seg-btn" data-stab="sync">云同步</button>
+      </div>
+    </div>
+
+    <div id="settingsAppearancePane" class="popover-pane">
+      <div class="setting-group">
+        <div class="setting-row-head">
+          <span>主题外观</span>
+          <span class="muted-val" id="themeValLabel">跟随系统</span>
+        </div>
+        <div class="pill-group" id="themePresetGroup">
+          <button type="button" class="choice-pill" data-theme-choice="system">跟随系统</button>
+          <button type="button" class="choice-pill" data-theme-choice="dark">深色</button>
+          <button type="button" class="choice-pill" data-theme-choice="light">浅色</button>
+        </div>
+      </div>
+
+      <div class="setting-group">
+        <div class="setting-row-head">
+          <span>贴桌面静置透明度</span>
+          <span class="mono-val" id="idleOpacityLabel">62%</span>
+        </div>
+        <input type="range" id="sliderIdleOpacity" min="25" max="100" step="2" value="62" />
+      </div>
+
+      <div class="setting-group">
+        <div class="setting-row-head">
+          <span>点击 / 窗口透明度</span>
+          <span class="mono-val" id="activeOpacityLabel">100%</span>
+        </div>
+        <input type="range" id="sliderActiveOpacity" min="40" max="100" step="2" value="100" />
+      </div>
+
+      <div class="hairline soft"></div>
+
+      <div class="setting-group">
+        <div class="setting-row-head">
+          <span>字号大小</span>
+          <span class="mono-val" id="fontScaleLabel">100%</span>
+        </div>
+        <input type="range" id="sliderFontScale" min="85" max="125" step="5" value="100" />
+        <div class="pill-group" id="fontScalePresets">
+          <button type="button" class="choice-pill" data-scale="0.90">小 90%</button>
+          <button type="button" class="choice-pill" data-scale="1.00">标准 100%</button>
+          <button type="button" class="choice-pill" data-scale="1.15">大 115%</button>
+        </div>
+      </div>
+
+      <div class="setting-group">
+        <div class="setting-row-head">
+          <span>界面字体</span>
+          <span class="muted-val" id="fontChoiceLabel">系统默认</span>
+        </div>
+        <div class="pill-group" id="fontPresetGroup">
+          <button type="button" class="choice-pill" data-font="system">系统</button>
+          <button type="button" class="choice-pill" data-font="rounded">圆润</button>
+          <button type="button" class="choice-pill" data-font="serif">衬线</button>
+          <button type="button" class="choice-pill" data-font="mono">等宽</button>
+        </div>
+      </div>
+
+      <div class="popover-footer">
+        <button type="button" class="btn-secondary-sm" id="btnResetAppearance">恢复默认</button>
+      </div>
+    </div>
+
+    <div id="settingsSyncPane" class="popover-pane hidden">
+      <label class="switch-row">
+        <span>启用 Google Drive 多机同步</span>
+        <input type="checkbox" id="chkSyncEnabled" />
+      </label>
+
+      <div class="switch-block" id="syncTodosSwitchBlock">
+        <label class="switch-row">
+          <span>同步待办事项</span>
+          <input type="checkbox" id="chkSyncTodos" />
+        </label>
+        <div class="sub-hint">关闭后仅同步 Token 用量，不上传也不拉取待办</div>
+      </div>
+
+      <div class="switch-block">
+        <label class="switch-row">
+          <span>待办页显示其他设备待办</span>
+          <input type="checkbox" id="chkShowRemoteTodos" />
+        </label>
+        <div class="sub-hint" id="showRemoteTodosHint">关闭后即使云端已合并，界面也只显示本机待办</div>
+      </div>
+
+      <div class="rclone-status-line">
+        <span class="status-dot" id="rcloneStatusDot"></span>
+        <span id="rcloneStatusText">正在检测 rclone…</span>
+      </div>
+
+      <div class="field-group">
+        <label for="inputDeviceName">本机显示名称</label>
+        <input type="text" id="inputDeviceName" placeholder="例如：Windows 主力机" />
+      </div>
+
+      <div class="field-group">
+        <label for="inputRemotePath">rclone 远端路径</label>
+        <input type="text" id="inputRemotePath" class="mono" placeholder="gdrive:AgyDockSync" />
+      </div>
+
+      <div class="sync-btn-row">
+        <button type="button" class="btn-secondary-sm" id="btnSaveSync">保存配置</button>
+        <button type="button" class="btn-primary-sm" id="btnSyncNow">立即同步</button>
+        <button type="button" class="btn-secondary-sm" id="btnOpenDataDir" title="打开本地数据目录">数据目录</button>
+      </div>
+
+      <div class="sub-hint" id="syncLastText">状态：尚未云同步</div>
+      <div id="syncErrBox" class="sync-err-box hidden"></div>
+      <div id="discoveredDevicesBox" class="discovered-devices hidden"></div>
+    </div>
+  </div>
+
+  <!-- 项目快速搜索弹窗 -->
+  <div id="projectPickerPopover" class="popover-panel picker-popover hidden">
+    <input type="text" id="inputProjectSearch" class="search-input" placeholder="筛选项目…" />
+    <div id="projectPickerList" class="picker-list"></div>
+  </div>
+
+  <!-- 设备筛选弹出菜单 -->
+  <div id="deviceMenuPopover" class="popover-panel menu-popover hidden"></div>
+
+  <!-- 新建 / 编辑待办弹窗 -->
+  <div id="editorModalBackdrop" class="modal-backdrop hidden">
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-title" id="editorModalTitle">新建待办</div>
+      <div class="modal-form">
+        <div class="field-group">
+          <label for="edProject">所属项目</label>
+          <input type="text" id="edProject" placeholder="例如：my_project" />
+        </div>
+        <div class="field-group">
+          <label for="edTitle">待办标题</label>
+          <input type="text" id="edTitle" placeholder="简明清晰的待办名称" />
+        </div>
+        <div class="field-group">
+          <label for="edPriority">优先级</label>
+          <select id="edPriority">
+            <option value="urgent">紧急</option>
+            <option value="high">高</option>
+            <option value="medium" selected>中</option>
+            <option value="low">低</option>
+            <option value="none">普通</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="edSummary">背景概述</label>
+          <textarea id="edSummary" rows="2"></textarea>
+        </div>
+        <div class="field-group">
+          <label for="edChecklist">验收清单（每行一条）</label>
+          <textarea id="edChecklist" rows="3"></textarea>
+        </div>
+        <div class="field-group">
+          <label for="edNotes">技术备注与路径</label>
+          <textarea id="edNotes" rows="2" class="mono"></textarea>
+        </div>
+        <div class="field-row-2">
+          <div class="field-group">
+            <label for="edConvTitle">来源对话标题</label>
+            <input type="text" id="edConvTitle" />
+          </div>
+          <div class="field-group">
+            <label for="edConvId">Conversation ID</label>
+            <input type="text" id="edConvId" class="mono" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary-sm" id="btnCancelEditor">取消</button>
+        <button type="button" class="btn-primary-sm" id="btnSaveEditor">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 删除确认弹窗 -->
+  <div id="confirmDeleteBackdrop" class="modal-backdrop hidden">
+    <div class="modal-card confirm-card" role="alertdialog" aria-modal="true">
+      <div class="modal-title">确认删除这条待办？</div>
+      <div class="confirm-msg" id="confirmDeleteMsg"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary-sm" id="btnCancelDelete">取消</button>
+        <button type="button" class="btn-danger-sm" id="btnConfirmDelete">删除</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
