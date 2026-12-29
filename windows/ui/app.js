@@ -15,10 +15,29 @@
     low: { label: "低", color: "#8f9eae" },
     none: { label: "普通", color: "#8b949e" },
   };
+  const SVG_ICONS = {
+    modeNormal: `<svg class="ui-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="M2 5.8h12"/></svg>`,
+    modeFloating: `<svg class="ui-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.8 2.4 13.6 6.2 11.4 7.3 9.7 9.9 8.7 8.9 5.5 11.4 4.6 10.5 7.1 7.3 6.1 6.3 8.7 4.6Z"/><path d="M5.1 10.9 2.5 13.5"/></svg>`,
+    modeDesktop: `<svg class="ui-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="9.5" height="7.5" rx="1.8"/><path d="M5 13h9V6.5"/></svg>`,
+    monitor: `<svg class="ui-ico" style="width:12.5px;height:12.5px" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.8" width="12" height="8.2" rx="1.6"/><path d="M5.5 13.5h5M8 11v2.5"/></svg>`,
+    laptop: `<svg class="ui-ico" style="width:12.5px;height:12.5px" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3.2" width="10" height="7" rx="1.3"/><path d="M1.8 12.5h12.4"/></svg>`,
+    checkDone: `<svg class="ui-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5" fill="currentColor" fill-opacity="0.14"/><path d="M5.6 8.2 7.2 9.8 10.5 6.4"/></svg>`,
+    checkOpen: `<svg class="ui-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65"><circle cx="8" cy="8" r="5.5"/></svg>`,
+    checkSquareDone: `<svg class="ui-ico" style="width:13px;height:13px" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2.6"/><path d="M5.2 8.2 7.1 10.1 10.8 5.9"/></svg>`,
+    checkSquareOpen: `<svg class="ui-ico" style="width:13px;height:13px" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2.6"/></svg>`,
+    checkSmall: `<svg class="ui-ico" style="width:11.5px;height:11.5px" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="12" height="12" rx="3"/><path d="M5.2 8.2 7.1 10.1 10.8 5.9"/></svg>`,
+    edit: `<svg class="ui-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.8 13.2 5.2 6 12.4 3.2 13l.6-2.8Z"/></svg>`,
+    trash: `<svg class="ui-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10M6.2 4.5V3h3.6v1.5M5 4.5l.6 8.5h4.8l.6-8.5"/></svg>`,
+    externalLink: `<svg class="ui-ico" style="width:13px;height:13px" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 3h3.5v3.5"/><path d="M13 3 7.5 8.5"/><path d="M12.5 9.5V12A1.5 1.5 0 0 1 11 13.5H4A1.5 1.5 0 0 1 2.5 12V5A1.5 1.5 0 0 1 4 3.5h2.5"/></svg>`,
+    chevronUp: `<svg class="ui-ico" style="width:13px;height:13px" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 9.8 3.5-3.6 3.5 3.6"/></svg>`,
+    chevronDown: `<svg class="ui-ico" style="width:13px;height:13px" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 6.2 3.5 3.6 3.5-3.6"/></svg>`,
+    checkMark: `<svg class="ui-ico" style="width:12.5px;height:12.5px;color:var(--accent)" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.3 6.5 11.3 12.5 4.8"/></svg>`,
+  };
+
   const WINDOW_MODES = [
-    { id: "normal", label: "普通窗口", icon: "▣" },
-    { id: "floating", label: "始终置顶", icon: "📌" },
-    { id: "desktop", label: "贴桌面层", icon: "🗗" },
+    { id: "normal", label: "普通窗口", iconSvg: SVG_ICONS.modeNormal },
+    { id: "floating", label: "始终置顶", iconSvg: SVG_ICONS.modeFloating },
+    { id: "desktop", label: "贴桌面层", iconSvg: SVG_ICONS.modeDesktop },
   ];
 
   const state = {
@@ -51,7 +70,7 @@
     sync: null,
     launchAtLogin: { supported: false, enabled: false },
     capsuleMetrics: null,
-    version: "2.0.0",
+    version: "2.0.2",
     editingTodo: null,
     pendingDeleteTodo: null,
     lastTokenFetchMs: 0,
@@ -192,7 +211,7 @@
 
     // 同步设置面板控件
     const wm = WINDOW_MODES.find((m) => m.id === (p.windowMode || "normal")) || WINDOW_MODES[0];
-    document.getElementById("windowModeIcon").textContent = wm.icon;
+    document.getElementById("windowModeIcon").innerHTML = wm.iconSvg;
     document.getElementById("windowModeLabel").textContent = wm.label;
 
     const themeLabelMap = { system: "跟随系统", dark: "深色", light: "浅色" };
@@ -272,7 +291,7 @@
     const rfBtn = document.getElementById("btnRemoteFilter");
     rfBtn.classList.toggle("hidden", !showRemoteBtn);
     rfBtn.classList.toggle("active", !td.showRemoteTodos);
-    document.getElementById("remoteFilterIcon").textContent = td.showRemoteTodos ? "🖥" : "💻";
+    document.getElementById("remoteFilterIcon").innerHTML = td.showRemoteTodos ? SVG_ICONS.monitor : SVG_ICONS.laptop;
     document.getElementById("remoteFilterLabel").textContent = td.showRemoteTodos ? "全设备" : "仅本机";
     rfBtn.title = td.showRemoteTodos
       ? (td.remoteItemCount > 0 ? `当前显示全部设备（含 ${td.remoteItemCount} 条其他设备待办），点击切到仅本机` : "当前显示全部设备，点击切到仅本机")
@@ -314,26 +333,26 @@
         html += `<div class="dock-card todo-card ${item.completed ? "completed" : ""}" data-todo-id="${esc(item.id)}">
           <div class="todo-head">
             <button type="button" class="todo-check-btn" data-action="toggle" data-id="${esc(item.id)}" style="color:${item.completed ? "var(--green)" : pm.color}">
-              ${item.completed ? "●" : "○"}
+              ${item.completed ? SVG_ICONS.checkDone : SVG_ICONS.checkOpen}
             </button>
             <div class="todo-main" data-action="expand" data-id="${esc(item.id)}">
               <div class="todo-title">${esc(item.title)}</div>
               <div class="todo-meta">
                 ${item.priority !== "none" ? `<span class="tag-chip" style="color:${pm.color};background:${pm.color}26">${pm.label}</span>` : ""}
-                ${checks.length ? `<span class="tag-chip tabular">☑ ${doneCnt}/${checks.length}</span>` : ""}
-                ${!item.isLocal ? `<span class="tag-chip">${isWinDev ? "🖥" : "💻"} ${esc(item.resolvedDeviceName)}</span>` : ""}
-                ${item.conversationTitle ? `<button type="button" class="tag-chip conv-btn" data-action="copy-conv" data-id="${esc(item.id)}" title="点击复制对话标题"><span>${esc(item.conversationTitle)}</span> ↗</button>` : ""}
+                ${checks.length ? `<span class="tag-chip tabular">${SVG_ICONS.checkSmall} ${doneCnt}/${checks.length}</span>` : ""}
+                ${!item.isLocal ? `<span class="tag-chip">${isWinDev ? SVG_ICONS.monitor : SVG_ICONS.laptop} ${esc(item.resolvedDeviceName)}</span>` : ""}
+                ${item.conversationTitle ? `<button type="button" class="tag-chip conv-btn" data-action="copy-conv" data-id="${esc(item.id)}" title="点击复制对话标题"><span>${esc(item.conversationTitle)}</span> ${SVG_ICONS.externalLink}</button>` : ""}
               </div>
             </div>
-            ${item.conversationId ? `<button type="button" class="icon-btn" data-action="copy-conv" data-id="${esc(item.id)}" title="复制对话信息">↗</button>` : ""}
-            <button type="button" class="icon-btn" data-action="expand" data-id="${esc(item.id)}" title="展开详情">${exp ? "▴" : "▾"}</button>
+            ${item.conversationId ? `<button type="button" class="icon-btn" data-action="copy-conv" data-id="${esc(item.id)}" title="复制对话信息">${SVG_ICONS.externalLink}</button>` : ""}
+            <button type="button" class="icon-btn" data-action="expand" data-id="${esc(item.id)}" title="展开详情">${exp ? SVG_ICONS.chevronUp : SVG_ICONS.chevronDown}</button>
           </div>
           ${exp ? `<div class="todo-details">
             ${item.summary ? `<div class="todo-summary">${esc(item.summary)}</div>` : ""}
             ${checks.length ? `<div class="checklist-box">
               <div class="checklist-title">验收清单</div>
               ${checks.map((c) => `<button type="button" class="check-row ${c.done ? "done" : ""}" data-action="toggle-check" data-id="${esc(item.id)}" data-cid="${esc(c.id)}">
-                <span style="color:${c.done ? "var(--green)" : "var(--text-secondary)"}">${c.done ? "☑" : "☐"}</span>
+                <span style="color:${c.done ? "var(--green)" : "var(--text-secondary)"};display:inline-flex;margin-top:1px">${c.done ? SVG_ICONS.checkSquareDone : SVG_ICONS.checkSquareOpen}</span>
                 <span>${esc(c.text)}</span>
               </button>`).join("")}
             </div>` : ""}
@@ -345,8 +364,8 @@
               ${item.conversationId ? `<button type="button" class="btn-primary-sm" data-action="copy-conv" data-id="${esc(item.id)}">复制对话</button>` : ""}
               ${item.conversationId ? `<button type="button" class="btn-secondary-sm" data-action="copy-cid" data-id="${esc(item.id)}">复制 ID</button>` : ""}
               <div class="header-spacer"></div>
-              <button type="button" class="icon-btn" data-action="edit" data-id="${esc(item.id)}" title="编辑">✎</button>
-              <button type="button" class="icon-btn" data-action="delete" data-id="${esc(item.id)}" style="color:var(--red)" title="删除">🗑</button>
+              <button type="button" class="icon-btn" data-action="edit" data-id="${esc(item.id)}" title="编辑">${SVG_ICONS.edit}</button>
+              <button type="button" class="icon-btn" data-action="delete" data-id="${esc(item.id)}" style="color:var(--red)" title="删除">${SVG_ICONS.trash}</button>
             </div>
           </div>` : ""}
         </div>`;
@@ -379,7 +398,7 @@
     if (devices.length > 1) {
       const selDev = devices.find((d) => d.id === state.selectedDeviceId);
       const label = selDev ? selDev.name : `全部设备 (${devices.length})`;
-      rightMeta.innerHTML = `<button type="button" class="picker-pill" id="btnDeviceMenu">🖥 <span>${esc(label)}</span> ▾</button>`;
+      rightMeta.innerHTML = `<button type="button" class="picker-pill" id="btnDeviceMenu">${SVG_ICONS.monitor} <span>${esc(label)}</span> ▾</button>`;
       document.getElementById("btnDeviceMenu")?.addEventListener("click", (e) => {
         e.stopPropagation();
         toggleDeviceMenu();
@@ -432,17 +451,17 @@
 
     return `
       <div class="kpi-grid-2">
-        <div class="dock-card kpi-box">
+        <div class="dock-card kpi-box" title="精确总计：${fmtExact(t.totalTokens)} Token">
           <div class="kpi-title"><span class="dot-color" style="background:#5ea8ff"></span>总 Token</div>
           <div class="kpi-val">${fmtCompact(t.totalTokens)}</div>
-          <div class="kpi-sub">含缓存读取 · 精确 ${fmtExact(t.totalTokens)}</div>
+          <div class="kpi-sub">含缓存读取</div>
         </div>
-        <div class="dock-card kpi-box">
+        <div class="dock-card kpi-box" title="净输入 ${fmtExact(t.inputTokens)} · 输出 ${fmtExact(t.outputTokens)}">
           <div class="kpi-title"><span class="dot-color" style="background:#5cd685"></span>净消耗</div>
           <div class="kpi-val">${fmtCompact(t.netTokens)}</div>
           <div class="kpi-sub">入 ${fmtCompact(t.inputTokens)} · 出 ${fmtCompact(t.outputTokens)}</div>
         </div>
-        <div class="dock-card kpi-box">
+        <div class="dock-card kpi-box" title="精确缓存读取：${fmtExact(t.cacheReadTokens)}">
           <div class="kpi-title"><span class="dot-color" style="background:#38bdf8"></span>缓存读取</div>
           <div class="kpi-val">${fmtCompact(t.cacheReadTokens)}</div>
           <div class="kpi-sub">命中率 ${fmtPct(t.cacheHitRate)}</div>
@@ -464,13 +483,11 @@
         </div>
         ${dailyRows.length === 0 ? `<div class="card-sub">该区间暂无记录</div>` : dailyRows.slice(0, 14).map((r) => {
           const val = isNet ? r.totals.netTokens : r.totals.totalTokens;
-          const pct = Math.max(2, (val / maxDay) * 100);
-          return `<div class="bar-row">
-            <div class="bar-row-top">
-              <span class="tabular">${esc(r.shortLabel)}</span>
-              <span class="bar-row-vals"><strong>${fmtCompact(val)}</strong><span class="card-sub">${fmtExact(r.totals.calls)} 次</span></span>
-            </div>
-            <div class="progress-track"><div class="progress-fill" style="width:${pct.toFixed(1)}%;background:#5ea8ff"></div></div>
+          const pct = Math.max(3, (val / maxDay) * 100);
+          return `<div class="daily-trend-row" title="${esc(r.shortLabel)} · ${fmtExact(val)} Token（${fmtExact(r.totals.calls)} 次）">
+            <span class="daily-date">${esc(r.shortLabel)}</span>
+            <div class="daily-bar-track"><div class="daily-bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
+            <span class="daily-vals"><strong>${fmtCompact(val)}</strong><span class="card-sub">${fmtExact(r.totals.calls)} 次</span></span>
           </div>`;
         }).join("")}
       </div>
@@ -500,11 +517,17 @@
 
       ${(s.topConversations || []).length ? `<div class="dock-card">
         <div class="card-head"><span class="card-title">消耗最高对话 Top 5</span></div>
-        ${s.topConversations.map((c) => `<div class="bar-row" data-copy-conv="${esc(c.title)}" title="点击复制对话标题">
-          <div class="bar-row-top">
-            <div class="bar-row-name"><span>${esc(c.title)}</span>${!c.isLocalDevice && c.deviceName ? `<span class="tag-chip">${esc(c.deviceName)}</span>` : ""}</div>
-            <span class="bar-row-vals"><strong>${fmtCompact(c.totals.totalTokens)}</strong><span class="card-sub">${fmtExact(c.totals.calls)} 次</span></span>
+        ${s.topConversations.map((c, idx) => `<div class="top-conv-row">
+          <span class="top-conv-rank">${idx + 1}</span>
+          <div class="top-conv-body">
+            <div class="top-conv-title" title="${esc(c.title)}">${esc(c.title)}${!c.isLocalDevice && c.deviceName ? ` <span class="tag-chip" style="margin-left:5px">${esc(c.deviceName)}</span>` : ""}</div>
+            <div class="top-conv-meta">
+              <span class="top-conv-total">${fmtCompact(c.totals.totalTokens)}</span>
+              <span>净 ${fmtCompact(c.totals.netTokens)}</span>
+              <span>${fmtExact(c.totals.calls)} 次</span>
+            </div>
           </div>
+          <button type="button" class="top-conv-btn" data-copy-conv="${esc(c.title)}" title="复制对话标题">${SVG_ICONS.externalLink}</button>
         </div>`).join("")}
       </div>` : ""}
     `;
@@ -1009,7 +1032,7 @@
       devBox.classList.remove("hidden");
       devBox.innerHTML = `<div class="card-sub">已发现设备 (${devs.length})</div>` + devs.map((d) => `
         <div class="dev-row">
-          <span>${String(d.platform || "").toLowerCase().includes("win") ? "🖥" : "💻"} ${esc(d.name)} ${d.isLocal ? `<span class="tag-chip" style="color:var(--accent)">本机</span>` : ""}</span>
+          <span style="display:inline-flex;align-items:center;gap:5px">${String(d.platform || "").toLowerCase().includes("win") ? SVG_ICONS.monitor : SVG_ICONS.laptop} ${esc(d.name)} ${d.isLocal ? `<span class="tag-chip" style="color:var(--accent)">本机</span>` : ""}</span>
           <span class="card-sub tabular">${d.conversationCount} 会话</span>
         </div>
       `).join("");
@@ -1043,7 +1066,7 @@
         ? "仅 Windows 环境支持注册表开机自启（当前为预览模式）"
         : "登录 Windows 后自动启动并常驻系统托盘");
 
-    document.getElementById("appVersionBadge").textContent = `v${state.version || "2.0.1"}`;
+    document.getElementById("appVersionBadge").textContent = `v${state.version || "2.0.2"}`;
     const devName = state.sync?.config?.deviceName || "Windows";
     document.getElementById("generalDeviceName").textContent = `当前设备：${devName}`;
   }
@@ -1093,10 +1116,10 @@
     closeAllPopovers();
     if (!willOpen) return;
     const devs = state.token?.devices || [];
-    let html = `<button type="button" class="menu-item-btn" data-sel-dev=""><span>全部设备（合并汇总）</span><span>${state.selectedDeviceId === null ? "✓" : ""}</span></button><div class="hairline soft"></div>`;
+    let html = `<button type="button" class="menu-item-btn" data-sel-dev=""><span>全部设备（合并汇总）</span><span>${state.selectedDeviceId === null ? SVG_ICONS.checkMark : ""}</span></button><div class="hairline soft"></div>`;
     devs.forEach((d) => {
       const label = d.isLocal ? `${d.name}（本机）` : `${d.name}（${d.platform}）`;
-      html += `<button type="button" class="menu-item-btn" data-sel-dev="${esc(d.id)}"><span>${esc(label)}</span><span>${state.selectedDeviceId === d.id ? "✓" : ""}</span></button>`;
+      html += `<button type="button" class="menu-item-btn" data-sel-dev="${esc(d.id)}"><span>${esc(label)}</span><span>${state.selectedDeviceId === d.id ? SVG_ICONS.checkMark : ""}</span></button>`;
     });
     menu.innerHTML = html;
     menu.classList.remove("hidden");

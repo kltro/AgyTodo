@@ -49,11 +49,13 @@
     .qp-card {
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
-      border-radius: 12px;
+      border-top-color: var(--border-top-hi);
+      border-radius: 13px;
       padding: 13px;
       display: flex;
       flex-direction: column;
       gap: 10px;
+      box-shadow: var(--card-shadow);
     }
     .qp-row {
       display: flex;
@@ -192,9 +194,15 @@
       <span class="qp-title">AgyDock</span>
       <span id="qpScope" class="qp-scope">本机</span>
       <div class="header-spacer"></div>
-      <button type="button" id="qpSyncBtn" class="icon-btn hidden" title="立即与 Google Drive 同步">☁</button>
-      <button type="button" id="qpRefreshBtn" class="icon-btn" title="刷新统计">↻</button>
-      <button type="button" id="qpExpandBtn" class="icon-btn" title="展开主浮窗">↗</button>
+      <button type="button" id="qpSyncBtn" class="icon-btn hidden" title="立即与 Google Drive 同步" aria-label="立即云同步">
+        <svg class="ui-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 12.2h6.9a2.7 2.7 0 0 0 .4-5.36A4 4 0 0 0 4.3 5.9 2.9 2.9 0 0 0 4.6 12.2Z"/></svg>
+      </button>
+      <button type="button" id="qpRefreshBtn" class="icon-btn" title="刷新统计" aria-label="刷新统计">
+        <svg class="ui-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 7.2A5.2 5.2 0 1 0 12 11.4"/><path d="M13.5 3.6v3.6H9.9"/></svg>
+      </button>
+      <button type="button" id="qpExpandBtn" class="icon-btn" title="展开主浮窗" aria-label="展开主浮窗" style="background:var(--bg-pill)">
+        <svg class="ui-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.8h3.7v3.7M13.2 2.8 8.8 7.2M6.5 13.2H2.8V9.5M2.8 13.2l4.4-4.4"/></svg>
+      </button>
     </div>
 
     <div class="qp-card">
@@ -250,8 +258,14 @@
         <span>开机自启</span>
       </button>
       <div class="header-spacer"></div>
-      <button type="button" id="qpSettingsBtn" class="qp-pill-btn">⚙ 设置</button>
-      <button type="button" id="qpQuitBtn" class="qp-pill-btn">⏻ 退出</button>
+      <button type="button" id="qpSettingsBtn" class="qp-pill-btn">
+        <svg class="ui-ico" style="width:12px;height:12px" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.2"/><path d="M8 2v1.3M8 12.7V14M2 8h1.3M12.7 8H14M3.8 3.8l.9.9M11.3 11.3l.9.9M12.2 3.8l-.9.9M4.7 11.3l-.9.9"/></svg>
+        <span>设置</span>
+      </button>
+      <button type="button" id="qpQuitBtn" class="qp-pill-btn">
+        <svg class="ui-ico" style="width:12px;height:12px" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"><path d="M8 2.5v5"/><path d="M4.8 4.4a5 5 0 1 0 6.4 0"/></svg>
+        <span>退出</span>
+      </button>
     </div>
   </div>
 

@@ -57,13 +57,22 @@ class Win32WindowController:
 
     DWMWA_USE_IMMERSIVE_DARK_MODE = 20
     DWMWA_WINDOW_CORNER_PREFERENCE = 33
+    DWMWA_BORDER_COLOR = 34
     DWMWA_CAPTION_COLOR = 35
     DWMWA_TEXT_COLOR = 36
     DWMWCP_ROUND = 2
 
+    WM_SETICON = 0x0080
+    ICON_SMALL = 0
+    ICON_BIG = 1
+    IMAGE_ICON = 1
+    LR_LOADFROMFILE = 0x0010
+
     def __init__(self) -> None:
         self.hwnd: int | None = None
         self.is_win32 = sys.platform == "win32"
+        self._hicon_small: int | None = None
+        self._hicon_big: int | None = None
 
     @staticmethod
     def enable_dpi_awareness() -> None:
@@ -180,6 +189,44 @@ class Win32WindowController:
             pass
         return None
 
+    def apply_window_icon(self, ico_path: Path | None) -> None:
+        if not self.is_win32 or not self.hwnd or ico_path is None or not ico_path.is_file():
+            return
+        if self._hicon_small is not None and self._hicon_big is not None:
+            return
+        try:
+            user32 = ctypes.windll.user32
+            user32.LoadImageW.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_wchar_p,
+                ctypes.c_uint,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_uint,
+            ]
+            user32.LoadImageW.restype = ctypes.c_void_p
+            user32.SendMessageW.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_uint,
+                ctypes.c_uint,
+                ctypes.c_void_p,
+            ]
+            user32.SendMessageW.restype = ctypes.c_ssize_t
+
+            path_str = str(ico_path)
+            if self._hicon_small is None:
+                h_sm = user32.LoadImageW(None, path_str, self.IMAGE_ICON, 16, 16, self.LR_LOADFROMFILE)
+                if h_sm:
+                    self._hicon_small = int(h_sm)
+                    user32.SendMessageW(ctypes.c_void_p(self.hwnd), self.WM_SETICON, self.ICON_SMALL, ctypes.c_void_p(h_sm))
+            if self._hicon_big is None:
+                h_lg = user32.LoadImageW(None, path_str, self.IMAGE_ICON, 32, 32, self.LR_LOADFROMFILE)
+                if h_lg:
+                    self._hicon_big = int(h_lg)
+                    user32.SendMessageW(ctypes.c_void_p(self.hwnd), self.WM_SETICON, self.ICON_BIG, ctypes.c_void_p(h_lg))
+        except Exception:
+            pass
+
     def apply_theme(self, theme: str) -> None:
         if not self.is_win32 or not self.hwnd:
             return
@@ -188,11 +235,13 @@ class Win32WindowController:
             dwm = ctypes.windll.dwmapi
             val = ctypes.c_int(1 if dark else 0)
             dwm.DwmSetWindowAttribute(self.hwnd, self.DWMWA_USE_IMMERSIVE_DARK_MODE, ctypes.byref(val), ctypes.sizeof(val))
-            # 0x00BBGGRR
-            cap_col = ctypes.c_int(0x001C1817 if dark else 0x00F7F5F4)
+            # 0x00BBGGRR（与 --bg-shell #15171c / #f2f4f8 无缝衔接）
+            cap_col = ctypes.c_int(0x001C1715 if dark else 0x00F8F4F2)
             txt_col = ctypes.c_int(0x00F9F5F1 if dark else 0x002A170F)
+            border_col = ctypes.c_int(0x003B302B if dark else 0x00E8E2DC)
             dwm.DwmSetWindowAttribute(self.hwnd, self.DWMWA_CAPTION_COLOR, ctypes.byref(cap_col), ctypes.sizeof(cap_col))
             dwm.DwmSetWindowAttribute(self.hwnd, self.DWMWA_TEXT_COLOR, ctypes.byref(txt_col), ctypes.sizeof(txt_col))
+            dwm.DwmSetWindowAttribute(self.hwnd, self.DWMWA_BORDER_COLOR, ctypes.byref(border_col), ctypes.sizeof(border_col))
         except Exception:
             pass
 
@@ -238,7 +287,7 @@ def compute_initial_bounds(prefs: dict) -> tuple[int, int, int, int]:
         except Exception:
             pass
 
-    width = min(440, work_w - 24)
+    width = min(460, work_w - 24)
     height = min(740, work_h - 32)
     x = wr - width - 16
     y = wt + 16
@@ -430,6 +479,7 @@ def main() -> int:
 
     def apply_prefs_to_window(p: dict, focused: bool = True, hovered: bool = False, preview: float | None = None) -> None:
         win32.bind_hwnd("AgyDock")
+        win32.apply_window_icon(app_icon_path())
         win32.apply_theme(str(p.get("theme") or "system"))
         mode = str(p.get("windowMode") or "normal")
         win32.apply_mode(mode, focused=focused)
@@ -609,7 +659,7 @@ def main() -> int:
         browser = find_chromium_app_browser()
         if browser:
             print(f"未安装 pywebview，改用应用模式启动：{browser}")
-            subprocess.Popen([browser, f"--app={server.url}", "--window-size=440,740"])
+            subprocess.Popen([browser, f"--app={server.url}", "--window-size=460,740"])
             try:
                 while True:
                     time.sleep(1)
@@ -628,7 +678,7 @@ def main() -> int:
         y=y,
         width=width,
         height=height,
-        min_size=(360, 440),
+        min_size=(380, 460),
         resizable=True,
         on_top=(prefs.get("windowMode") == "floating"),
     )
@@ -698,13 +748,16 @@ def main() -> int:
         except Exception:
             return
 
+        brand_png = UI_DIR_PATH / "brand-icon.png"
         ico = app_icon_path()
-        if ico:
-            image = Image.open(ico)
+        if brand_png.is_file():
+            image = Image.open(brand_png).convert("RGBA").resize((32, 32), Image.Resampling.LANCZOS)
+        elif ico:
+            image = Image.open(ico).convert("RGBA").resize((32, 32), Image.Resampling.LANCZOS)
         else:
-            image = Image.new("RGBA", (64, 64), (18, 22, 31, 255))
+            image = Image.new("RGBA", (32, 32), (18, 22, 31, 255))
             draw = ImageDraw.Draw(image)
-            draw.rounded_rectangle([4, 4, 60, 60], radius=14, fill=(24, 29, 41, 255))
+            draw.rounded_rectangle([2, 2, 30, 30], radius=7, fill=(24, 29, 41, 255))
 
         def quit_app(_icon, _item) -> None:
             quit_entire_app()

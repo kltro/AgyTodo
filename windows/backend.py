@@ -56,7 +56,7 @@ def _load_agy_sync():
 
 agy_sync = _load_agy_sync()
 
-APP_VERSION = "2.0.1"
+APP_VERSION = "2.0.2"
 PRIORITY_ORDER = {"urgent": 0, "high": 1, "medium": 2, "low": 3, "none": 4}
 FONT_CHOICE_ALLOWED = {"system", "rounded", "serif", "mono"}
 WINDOW_MODE_ALLOWED = {"normal", "floating", "desktop"}

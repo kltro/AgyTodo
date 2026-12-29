@@ -82,11 +82,11 @@ def main() -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     base = build_rounded_icon(master_path if master_path.is_file() else None, out_size=256, margin_ratio=0.06)
-    base.save(
-        out_path,
-        format="ICO",
-        sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
-    )
+    ico_sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
+    try:
+        base.save(out_path, format="ICO", sizes=ico_sizes, bitmap_format="bmp")
+    except TypeError:
+        base.save(out_path, format="ICO", sizes=ico_sizes)
 
     ui_brand_path = win_dir / "ui" / "brand-icon.png"
     ui_brand_path.parent.mkdir(parents=True, exist_ok=True)
