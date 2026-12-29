@@ -56,7 +56,7 @@ def _load_agy_sync():
 
 agy_sync = _load_agy_sync()
 
-APP_VERSION = "2.0.4"
+APP_VERSION = "2.0.5"
 PRIORITY_ORDER = {"urgent": 0, "high": 1, "medium": 2, "low": 3, "none": 4}
 FONT_CHOICE_ALLOWED = {"system", "rounded", "serif", "mono"}
 WINDOW_MODE_ALLOWED = {"normal", "floating", "desktop"}
@@ -334,7 +334,7 @@ class AgyDockService:
         with self._data_lock:
             return dict(self._prefs)
 
-    def update_prefs(self, patch: dict[str, Any]) -> dict[str, Any]:
+    def update_prefs(self, patch: dict[str, Any], notify: bool = True) -> dict[str, Any]:
         with self._data_lock:
             merged = dict(self._prefs)
             for k in (
@@ -357,7 +357,8 @@ class AgyDockService:
                     merged[k] = patch[k]
             self._prefs = save_prefs(merged)
             out = dict(self._prefs)
-        self._notify_ui_changed()
+        if notify:
+            self._notify_ui_changed()
         return out
 
     def reset_capsule_prefs(self) -> dict[str, Any]:
@@ -2237,7 +2238,7 @@ class _AgyDockRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.OK, {"ok": True})
                 return
             if path == "/api/capsule/bounds":
-                prefs = self.service.update_prefs({"capsuleBounds": body.get("bounds")})
+                prefs = self.service.update_prefs({"capsuleBounds": body.get("bounds")}, notify=False)
                 self._send_json(HTTPStatus.OK, prefs)
                 return
             if path == "/api/window/open-data-dir":

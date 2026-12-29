@@ -71,7 +71,7 @@
     sync: null,
     launchAtLogin: { supported: false, enabled: false },
     capsuleMetrics: null,
-    version: "2.0.4",
+    version: "2.0.5",
     editingTodo: null,
     pendingDeleteTodo: null,
     lastTokenFetchMs: 0,
@@ -1075,7 +1075,7 @@
         ? "仅 Windows 环境支持注册表开机自启（当前为预览模式）"
         : "登录 Windows 后自动启动并常驻系统托盘");
 
-    document.getElementById("appVersionBadge").textContent = `v${state.version || "2.0.4"}`;
+    document.getElementById("appVersionBadge").textContent = `v${state.version || "2.0.5"}`;
     const devName = state.sync?.config?.deviceName || "Windows";
     document.getElementById("generalDeviceName").textContent = `当前设备：${devName}`;
   }

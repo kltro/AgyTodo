@@ -13,6 +13,7 @@ import argparse
 import ctypes
 import json
 import os
+import queue
 import shutil
 import subprocess
 import sys
@@ -523,6 +524,19 @@ def run_self_test() -> int:
         cap_bad = compute_capsule_bounds({"capsuleBounds": {"x": 2400, "y": 1400}, "capsuleShowTodoCount": False}, logical_work_area=lwa)
         assert cap_bad[0] + cap_bad[2] <= lwa[2] and cap_bad[1] + cap_bad[3] <= lwa[3], f"Capsule offscreen bounds not reset: {cap_bad}"
 
+        # 验证 update_prefs(..., notify=False) 不触发 UI 重刷回调（避免 WinForms closing 事件线程死锁）
+        notify_hits = [0]
+        prev_bounds = svc.get_prefs().get("bounds")
+        svc.set_ui_change_callback(lambda: notify_hits.__setitem__(0, notify_hits[0] + 1))
+        try:
+            svc.update_prefs({"bounds": {"x": 100, "y": 100, "width": 460, "height": 740}}, notify=False)
+            assert notify_hits[0] == 0, f"notify=False unexpectedly triggered callback: {notify_hits[0]}"
+            svc.update_prefs({"theme": svc.get_prefs().get("theme", "system")}, notify=True)
+            assert notify_hits[0] == 1, f"notify=True did not trigger callback: {notify_hits[0]}"
+        finally:
+            svc.set_ui_change_callback(None)
+            svc.update_prefs({"bounds": prev_bounds}, notify=False)
+
         print(f"SELF_TEST_OK version={boot.get('version')} platform={health.get('platform')} port={srv.port}")
         return 0
     finally:
@@ -571,9 +585,29 @@ def main() -> int:
         "quick_panel_visible": False,
     }
 
+    _ui_queue: queue.SimpleQueue = queue.SimpleQueue()
+
+    def _ui_worker() -> None:
+        while True:
+            task = _ui_queue.get()
+            if task is None:
+                break
+            try:
+                task()
+            except Exception:
+                pass
+
+    threading.Thread(target=_ui_worker, daemon=True).start()
+
+    def dispatch_ui_bg(fn) -> None:
+        if not window_ref.get("exiting"):
+            _ui_queue.put(fn)
+
     def reload_frontend(section: str | None = None, open_settings_tab: str | None = None) -> None:
+        if window_ref.get("exiting"):
+            return
         win = window_ref.get("window")
-        if win is not None:
+        if win is not None and window_ref.get("visible"):
             try:
                 arg1 = f"'{section}'" if section else "null"
                 arg2 = f"'{open_settings_tab}'" if open_settings_tab else "null"
@@ -582,7 +616,7 @@ def main() -> int:
                 pass
 
         cap = window_ref.get("capsule")
-        if cap is not None:
+        if cap is not None and not window_ref.get("visible"):
             try:
                 cap.evaluate_js("window.__AGYDOCK_CAPSULE_RELOAD__ && window.__AGYDOCK_CAPSULE_RELOAD__()")  # type: ignore[attr-defined]
             except Exception:
@@ -605,7 +639,7 @@ def main() -> int:
         except Exception:
             pass
 
-    service.set_ui_change_callback(lambda: (reload_frontend(), refresh_tray_tooltip()))
+    service.set_ui_change_callback(lambda: dispatch_ui_bg(lambda: (reload_frontend(), refresh_tray_tooltip())))
 
     def apply_prefs_to_window(p: dict, focused: bool = True, hovered: bool = False, preview: float | None = None) -> None:
         win32.bind_hwnd("AgyDock")
@@ -694,7 +728,7 @@ def main() -> int:
             cy = lb[1] if lb is not None else int(cap.y)  # type: ignore[attr-defined]
             lwl, lwt, lwr, lwb = Win32WindowController.get_logical_work_area(cap_hwnd)
             if lwl - 24 <= cx <= lwr and lwt - 24 <= cy <= lwb:
-                service.update_prefs({"capsuleBounds": {"x": cx, "y": cy}})
+                service.update_prefs({"capsuleBounds": {"x": cx, "y": cy}}, notify=False)
         except Exception:
             pass
 
@@ -766,7 +800,8 @@ def main() -> int:
                             "width": bw,
                             "height": bh,
                         }
-                    }
+                    },
+                    notify=False,
                 )
         except Exception:
             pass
@@ -775,6 +810,7 @@ def main() -> int:
         window_ref["exiting"] = True
         save_current_bounds()
         save_capsule_bounds()
+        _ui_queue.put(None)
         tray = window_ref.get("tray")
         if tray is not None:
             try:
@@ -877,15 +913,32 @@ def main() -> int:
     window_ref["quick_panel"] = quick_panel_window
 
     def on_closing() -> bool:
-        save_current_bounds()
         if window_ref.get("exiting"):
             return True
         if window_ref.get("tray") is not None:
-            minimize_to_tray()
+            def _defer_minimize() -> None:
+                save_current_bounds()
+                minimize_to_tray()
+            dispatch_ui_bg(_defer_minimize)
             return False
+        dispatch_ui_bg(save_current_bounds)
         return True
 
+    def _on_capsule_closing() -> bool:
+        if window_ref.get("exiting"):
+            return True
+        dispatch_ui_bg(lambda: capsule_window.hide())
+        return False
+
+    def _on_quick_panel_closing() -> bool:
+        if window_ref.get("exiting"):
+            return True
+        dispatch_ui_bg(hide_quick_panel)
+        return False
+
     window.events.closing += on_closing
+    capsule_window.events.closing += _on_capsule_closing
+    quick_panel_window.events.closing += _on_quick_panel_closing
 
     def setup_tray() -> None:
         try:
@@ -969,6 +1022,7 @@ def main() -> int:
     try:
         webview.start(debug=False)
     finally:
+        _ui_queue.put(None)
         tray = window_ref.get("tray")
         if tray is not None:
             try:
