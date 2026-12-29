@@ -46,6 +46,7 @@ class Win32WindowController:
     HWND_BOTTOM = 1
     SWP_NOMOVE = 0x0002
     SWP_NOSIZE = 0x0001
+    SWP_NOZORDER = 0x0004
     SWP_NOACTIVATE = 0x0010
     SWP_FRAMECHANGED = 0x0020
 
@@ -102,6 +103,33 @@ class Win32WindowController:
             return True
 
     @staticmethod
+    def get_dpi_scale(hwnd: int | None = None) -> float:
+        if sys.platform != "win32":
+            return 1.0
+        try:
+            user32 = ctypes.windll.user32
+            dpi = 0
+            if hwnd:
+                dpi = int(user32.GetDpiForWindow(ctypes.c_void_p(hwnd)))
+            if dpi <= 0:
+                dpi = int(user32.GetDpiForSystem())
+            if dpi > 0:
+                return max(1.0, float(dpi) / 96.0)
+        except Exception:
+            pass
+        return 1.0
+
+    @staticmethod
+    def find_hwnd(title: str) -> int | None:
+        if sys.platform != "win32":
+            return None
+        try:
+            hwnd = ctypes.windll.user32.FindWindowW(None, title)
+            return int(hwnd) if hwnd else None
+        except Exception:
+            return None
+
+    @staticmethod
     def get_work_area() -> tuple[int, int, int, int]:
         if sys.platform != "win32":
             return (0, 0, 1440, 900)
@@ -119,6 +147,66 @@ class Win32WindowController:
             return (rect.left, rect.top, rect.right, rect.bottom)
         except Exception:
             return (0, 0, 1440, 900)
+
+    @classmethod
+    def get_logical_work_area(cls, hwnd: int | None = None) -> tuple[int, int, int, int]:
+        wl, wt, wr, wb = cls.get_work_area()
+        scale = cls.get_dpi_scale(hwnd)
+        return (
+            int(round(wl / scale)),
+            int(round(wt / scale)),
+            int(round(wr / scale)),
+            int(round(wb / scale)),
+        )
+
+    @classmethod
+    def get_window_logical_bounds(cls, hwnd: int | None) -> tuple[int, int, int, int] | None:
+        if sys.platform != "win32" or not hwnd:
+            return None
+        try:
+            class RECT(ctypes.Structure):
+                _fields_ = [
+                    ("left", ctypes.c_long),
+                    ("top", ctypes.c_long),
+                    ("right", ctypes.c_long),
+                    ("bottom", ctypes.c_long),
+                ]
+
+            rc = RECT()
+            if not ctypes.windll.user32.GetWindowRect(ctypes.c_void_p(hwnd), ctypes.byref(rc)):
+                return None
+            scale = cls.get_dpi_scale(hwnd)
+            return (
+                int(round(rc.left / scale)),
+                int(round(rc.top / scale)),
+                max(1, int(round((rc.right - rc.left) / scale))),
+                max(1, int(round((rc.bottom - rc.top) / scale))),
+            )
+        except Exception:
+            return None
+
+    @classmethod
+    def place_window_logical(cls, hwnd: int | None, x_log: int, y_log: int, w_log: int, h_log: int) -> None:
+        if sys.platform != "win32" or not hwnd:
+            return
+        try:
+            wl, wt, wr, wb = cls.get_work_area()
+            scale = cls.get_dpi_scale(hwnd)
+            pw = min(max(1, int(round(w_log * scale))), max(1, wr - wl))
+            ph = min(max(1, int(round(h_log * scale))), max(1, wb - wt))
+            px = max(wl, min(int(round(x_log * scale)), wr - pw))
+            py = max(wt, min(int(round(y_log * scale)), wb - ph))
+            ctypes.windll.user32.SetWindowPos(
+                ctypes.c_void_p(hwnd),
+                None,
+                px,
+                py,
+                pw,
+                ph,
+                cls.SWP_NOZORDER | cls.SWP_NOACTIVATE,
+            )
+        except Exception:
+            pass
 
     @classmethod
     def configure_floating_tool_window(cls, title: str, round_capsule: bool = False) -> None:
@@ -270,8 +358,11 @@ class Win32WindowController:
             pass
 
 
-def compute_initial_bounds(prefs: dict) -> tuple[int, int, int, int]:
-    wl, wt, wr, wb = Win32WindowController.get_work_area()
+def compute_initial_bounds(
+    prefs: dict,
+    logical_work_area: tuple[int, int, int, int] | None = None,
+) -> tuple[int, int, int, int]:
+    wl, wt, wr, wb = logical_work_area or Win32WindowController.get_logical_work_area()
     work_w = max(800, wr - wl)
     work_h = max(600, wb - wt)
 
@@ -280,54 +371,78 @@ def compute_initial_bounds(prefs: dict) -> tuple[int, int, int, int]:
         try:
             x = int(saved["x"])
             y = int(saved["y"])
-            w = max(360, min(int(saved["width"]), work_w))
-            h = max(460, min(int(saved["height"]), work_h))
-            if wl <= x < wr - 80 and wt <= y < wb - 80:
-                return x, y, w, h
+            w = int(saved["width"])
+            h = int(saved["height"])
+            # 若保存的坐标完整位于当前逻辑工作区内（允许 24px 边缘容差），恢复并钳位；否则丢弃旧版错乱坐标
+            if (
+                380 <= w <= work_w
+                and 460 <= h <= work_h
+                and x >= wl - 24
+                and x + w <= wr + 24
+                and y >= wt - 24
+                and y + h <= wb + 24
+            ):
+                clamped_x = max(wl, min(x, wr - w))
+                clamped_y = max(wt, min(y, wb - h))
+                return clamped_x, clamped_y, w, h
         except Exception:
             pass
 
     width = min(460, work_w - 24)
     height = min(740, work_h - 32)
-    x = wr - width - 16
-    y = wt + 16
+    x = max(wl, wr - width - 16)
+    y = max(wt, wt + 16)
     return x, y, width, height
 
 
-def compute_capsule_bounds(prefs: dict) -> tuple[int, int, int, int]:
-    wl, wt, wr, wb = Win32WindowController.get_work_area()
+def compute_capsule_bounds(
+    prefs: dict,
+    logical_work_area: tuple[int, int, int, int] | None = None,
+) -> tuple[int, int, int, int]:
+    wl, wt, wr, wb = logical_work_area or Win32WindowController.get_logical_work_area()
     w = 202 if prefs.get("capsuleShowTodoCount") else 164
     h = 38
     saved = prefs.get("capsuleBounds")
     if isinstance(saved, dict):
         try:
-            x = max(wl, min(int(saved["x"]), wr - w))
-            y = max(wt, min(int(saved["y"]), wb - h))
-            return x, y, w, h
+            x = int(saved["x"])
+            y = int(saved["y"])
+            if wl - 24 <= x <= wr - w + 24 and wt - 24 <= y <= wb - h + 24:
+                return max(wl, min(x, wr - w)), max(wt, min(y, wb - h)), w, h
         except Exception:
             pass
-    return wr - w - 20, wb - h - 14, w, h
+    return max(wl, wr - w - 20), max(wt, wb - h - 14), w, h
 
 
-def compute_quick_panel_bounds(source: str, capsule_window: object | None) -> tuple[int, int, int, int]:
-    wl, wt, wr, wb = Win32WindowController.get_work_area()
+def compute_quick_panel_bounds(
+    source: str,
+    capsule_window: object | None,
+    logical_work_area: tuple[int, int, int, int] | None = None,
+    capsule_logical_rect: tuple[int, int, int, int] | None = None,
+) -> tuple[int, int, int, int]:
+    wl, wt, wr, wb = logical_work_area or Win32WindowController.get_logical_work_area()
     w, h = 388, 524
-    if source == "capsule" and capsule_window is not None:
+    cap_rect = capsule_logical_rect
+    if source == "capsule" and cap_rect is None and capsule_window is not None:
         try:
-            cx = int(capsule_window.x)  # type: ignore[attr-defined]
-            cy = int(capsule_window.y)  # type: ignore[attr-defined]
-            cw = int(capsule_window.width)  # type: ignore[attr-defined]
-            ch = int(capsule_window.height)  # type: ignore[attr-defined]
-            px = cx + cw // 2 - w // 2
-            px = max(wl + 8, min(px, wr - w - 8))
-            if cy > (wt + wb) // 2:
-                py = cy - h
-            else:
-                py = cy + ch
-            py = max(wt + 8, min(py, wb - h - 8))
-            return px, py, w, h
+            cap_rect = (
+                int(capsule_window.x),  # type: ignore[attr-defined]
+                int(capsule_window.y),  # type: ignore[attr-defined]
+                int(capsule_window.width),  # type: ignore[attr-defined]
+                int(capsule_window.height),  # type: ignore[attr-defined]
+            )
         except Exception:
-            pass
+            cap_rect = None
+    if source == "capsule" and cap_rect is not None:
+        cx, cy, cw, ch = cap_rect
+        px = cx + cw // 2 - w // 2
+        px = max(wl + 8, min(px, wr - w - 8))
+        if cy > (wt + wb) // 2:
+            py = cy - h
+        else:
+            py = cy + ch
+        py = max(wt + 8, min(py, wb - h - 8))
+        return px, py, w, h
     px = max(wl + 8, wr - w - 16)
     py = max(wt + 8, wb - h - 12)
     return px, py, w, h
@@ -392,6 +507,21 @@ def run_self_test() -> int:
         assert reset_prefs.get("capsuleMetric") == "todayTotal" and reset_prefs.get("capsuleShowTodoCount") is False
         assert compute_capsule_bounds({"capsuleShowTodoCount": False})[2] == 164
         assert compute_capsule_bounds({"capsuleShowTodoCount": True})[2] == 202
+
+        hidden_kw = agy_sync._subprocess_hidden_kwargs("win32")
+        assert hidden_kw.get("creationflags") == 0x08000000
+
+        lwa = (0, 0, 1706, 1018)
+        bad_offscreen = {"bounds": {"x": 2084, "y": 24, "width": 690, "height": 1110}}
+        bx, by, bw, bh = compute_initial_bounds(bad_offscreen, logical_work_area=lwa)
+        assert (bx, by, bw, bh) == (1230, 16, 460, 740) and bx + bw <= lwa[2], f"Offscreen bounds not reset: {(bx, by, bw, bh)}"
+
+        valid_saved = {"bounds": {"x": 1180, "y": 40, "width": 480, "height": 720}}
+        vx, vy, vw, vh = compute_initial_bounds(valid_saved, logical_work_area=lwa)
+        assert (vx, vy, vw, vh) == (1180, 40, 480, 720), f"Valid bounds altered unexpectedly: {(vx, vy, vw, vh)}"
+
+        cap_bad = compute_capsule_bounds({"capsuleBounds": {"x": 2400, "y": 1400}, "capsuleShowTodoCount": False}, logical_work_area=lwa)
+        assert cap_bad[0] + cap_bad[2] <= lwa[2] and cap_bad[1] + cap_bad[3] <= lwa[3], f"Capsule offscreen bounds not reset: {cap_bad}"
 
         print(f"SELF_TEST_OK version={boot.get('version')} platform={health.get('platform')} port={srv.port}")
         return 0
@@ -500,6 +630,8 @@ def main() -> int:
                         cap.resize(cw, ch)  # type: ignore[attr-defined]
                         cap.move(cx, cy)  # type: ignore[attr-defined]
                         cap.show()  # type: ignore[attr-defined]
+                        cap_hwnd = Win32WindowController.find_hwnd("AgyDock Capsule")
+                        Win32WindowController.place_window_logical(cap_hwnd, cx, cy, cw, ch)
                         Win32WindowController.configure_floating_tool_window("AgyDock Capsule", round_capsule=True)
                     else:
                         cap.hide()  # type: ignore[attr-defined]
@@ -523,10 +655,14 @@ def main() -> int:
         qp = window_ref.get("quick_panel")
         if qp is None:
             return
-        px, py, _, _ = compute_quick_panel_bounds(source, window_ref.get("capsule"))
+        cap_hwnd = Win32WindowController.find_hwnd("AgyDock Capsule")
+        cap_rect = Win32WindowController.get_window_logical_bounds(cap_hwnd)
+        px, py, pw, ph = compute_quick_panel_bounds(source, window_ref.get("capsule"), capsule_logical_rect=cap_rect)
         try:
             qp.move(px, py)  # type: ignore[attr-defined]
             qp.show()  # type: ignore[attr-defined]
+            qp_hwnd = Win32WindowController.find_hwnd("AgyDock Quick Control")
+            Win32WindowController.place_window_logical(qp_hwnd, px, py, pw, ph)
             window_ref["quick_panel_visible"] = True
             Win32WindowController.configure_floating_tool_window("AgyDock Quick Control")
             qp.evaluate_js("window.__AGYDOCK_QUICKPANEL_RELOAD__ && window.__AGYDOCK_QUICKPANEL_RELOAD__()")  # type: ignore[attr-defined]
@@ -549,7 +685,16 @@ def main() -> int:
         if cap is None:
             return
         try:
-            service.update_prefs({"capsuleBounds": {"x": int(cap.x), "y": int(cap.y)}})  # type: ignore[attr-defined]
+            cap_hwnd = Win32WindowController.find_hwnd("AgyDock Capsule")
+            if sys.platform == "win32":
+                if not cap_hwnd or not ctypes.windll.user32.IsWindowVisible(ctypes.c_void_p(cap_hwnd)):
+                    return
+            lb = Win32WindowController.get_window_logical_bounds(cap_hwnd)
+            cx = lb[0] if lb is not None else int(cap.x)  # type: ignore[attr-defined]
+            cy = lb[1] if lb is not None else int(cap.y)  # type: ignore[attr-defined]
+            lwl, lwt, lwr, lwb = Win32WindowController.get_logical_work_area(cap_hwnd)
+            if lwl - 24 <= cx <= lwr and lwt - 24 <= cy <= lwb:
+                service.update_prefs({"capsuleBounds": {"x": cx, "y": cy}})
         except Exception:
             pass
 
@@ -570,6 +715,8 @@ def main() -> int:
                 cap.resize(cw, ch)  # type: ignore[attr-defined]
                 cap.move(cx, cy)  # type: ignore[attr-defined]
                 cap.show()  # type: ignore[attr-defined]
+                cap_hwnd = Win32WindowController.find_hwnd("AgyDock Capsule")
+                Win32WindowController.place_window_logical(cap_hwnd, cx, cy, cw, ch)
                 Win32WindowController.configure_floating_tool_window("AgyDock Capsule", round_capsule=True)
                 cap.evaluate_js("window.__AGYDOCK_CAPSULE_RELOAD__ && window.__AGYDOCK_CAPSULE_RELOAD__()")  # type: ignore[attr-defined]
             except Exception:
@@ -596,23 +743,37 @@ def main() -> int:
             except Exception:
                 pass
 
-    def quit_entire_app() -> None:
-        window_ref["exiting"] = True
+    def save_current_bounds() -> None:
+        if not window_ref.get("visible"):
+            return
         try:
-            win = window_ref.get("window")
-            if win is not None:
+            if sys.platform == "win32" and win32.hwnd:
+                user32 = ctypes.windll.user32
+                if user32.IsIconic(ctypes.c_void_p(win32.hwnd)) or not user32.IsWindowVisible(ctypes.c_void_p(win32.hwnd)):
+                    return
+            lb = Win32WindowController.get_window_logical_bounds(win32.hwnd)
+            if lb is not None:
+                bx, by, bw, bh = lb
+            else:
+                bx, by, bw, bh = int(window.x), int(window.y), int(window.width), int(window.height)
+            lwl, lwt, lwr, lwb = Win32WindowController.get_logical_work_area(win32.hwnd)
+            if bw >= 380 and bh >= 460 and bx >= lwl - 24 and by >= lwt - 24 and bx + bw <= lwr + 24 and by + bh <= lwb + 24:
                 service.update_prefs(
                     {
                         "bounds": {
-                            "x": int(win.x),  # type: ignore[attr-defined]
-                            "y": int(win.y),  # type: ignore[attr-defined]
-                            "width": int(win.width),  # type: ignore[attr-defined]
-                            "height": int(win.height),  # type: ignore[attr-defined]
+                            "x": bx,
+                            "y": by,
+                            "width": bw,
+                            "height": bh,
                         }
                     }
                 )
         except Exception:
             pass
+
+    def quit_entire_app() -> None:
+        window_ref["exiting"] = True
+        save_current_bounds()
         save_capsule_bounds()
         tray = window_ref.get("tray")
         if tray is not None:
@@ -715,21 +876,6 @@ def main() -> int:
     )
     window_ref["quick_panel"] = quick_panel_window
 
-    def save_current_bounds() -> None:
-        try:
-            service.update_prefs(
-                {
-                    "bounds": {
-                        "x": int(window.x),
-                        "y": int(window.y),
-                        "width": int(window.width),
-                        "height": int(window.height),
-                    }
-                }
-            )
-        except Exception:
-            pass
-
     def on_closing() -> bool:
         save_current_bounds()
         if window_ref.get("exiting"):
@@ -803,7 +949,11 @@ def main() -> int:
 
     def on_shown() -> None:
         setup_tray()
-        apply_prefs_to_window(service.get_prefs(), focused=True)
+        p = service.get_prefs()
+        apply_prefs_to_window(p, focused=True)
+        # 在开启 DPI 感知的前提下通过 Win32 原生坐标校准主窗口位置与宽高，防止 pywebview 初次缩放漂移出屏
+        ix, iy, iw, ih = compute_initial_bounds(p)
+        win32.place_window_logical(win32.hwnd, ix, iy, iw, ih)
         # 后台静默完成初始 Token 扫描与 1 次云同步（零定时轮询）
         def _bg_init() -> None:
             service.ensure_initial_token_scan(force_full=False)

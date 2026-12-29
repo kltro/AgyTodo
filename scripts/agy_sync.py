@@ -20,6 +20,7 @@ import sys
 import urllib.request
 import uuid
 from pathlib import Path
+from typing import Any
 
 CACHE_VERSION = 4
 MAX_ACTIVE_GAP_SECONDS = 1800.0
@@ -218,6 +219,22 @@ def env_with_system_proxy() -> dict[str, str]:
     return env
 
 
+def _subprocess_hidden_kwargs(platform_name: str | None = None) -> dict[str, Any]:
+    target = platform_name or sys.platform
+    if target != "win32":
+        return {}
+    kwargs: dict[str, Any] = {
+        "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+    }
+    startupinfo_cls = getattr(subprocess, "STARTUPINFO", None)
+    if startupinfo_cls is not None:
+        si = startupinfo_cls()
+        si.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 1)
+        si.wShowWindow = getattr(subprocess, "SW_HIDE", 0)
+        kwargs["startupinfo"] = si
+    return kwargs
+
+
 def run_rclone(rclone_exe: str, args: list[str]) -> tuple[int, str, str]:
     cmd = [rclone_exe] + args + ["--contimeout", "15s", "--timeout", "30s", "--retries", "2"]
     proc = subprocess.run(
@@ -227,6 +244,7 @@ def run_rclone(rclone_exe: str, args: list[str]) -> tuple[int, str, str]:
         text=True,
         encoding="utf-8",
         errors="replace",
+        **_subprocess_hidden_kwargs(),
     )
     return proc.returncode, proc.stdout, proc.stderr
 
