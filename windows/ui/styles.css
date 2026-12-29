@@ -1136,3 +1136,42 @@ input[type="range"] {
   font-size: calc(12.5px * var(--dock-scale));
   font-weight: 600;
 }
+
+/* 现代胶囊滑块开关 */
+input[type="checkbox"].dock-switch {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  width: 34px;
+  height: 19px;
+  border-radius: 999px;
+  background: var(--bg-pill-active);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.16s ease, border-color 0.16s ease;
+  outline: none;
+}
+input[type="checkbox"].dock-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: transform 0.16s ease;
+}
+input[type="checkbox"].dock-switch:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+input[type="checkbox"].dock-switch:checked::after {
+  transform: translateX(15px);
+}
+input[type="checkbox"].dock-switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

@@ -1,6 +1,63 @@
 import AppKit
 import SwiftUI
 
+private struct AlwaysActiveSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack {
+            configuration.label
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    configuration.isOn.toggle()
+                }
+            } label: {
+                ZStack(alignment: configuration.isOn ? .trailing : .leading) {
+                    Capsule()
+                        .fill(configuration.isOn ? Color.accentColor : Color.primary.opacity(0.18))
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(
+                                    configuration.isOn ? Color.clear : Color.primary.opacity(0.16),
+                                    lineWidth: 0.6
+                                )
+                        )
+                    Circle()
+                        .fill(Color.white)
+                        .shadow(color: Color.black.opacity(0.24), radius: 1.2, x: 0, y: 0.5)
+                        .frame(width: 15, height: 15)
+                        .padding(2)
+                }
+                .frame(width: 34, height: 19)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(.isToggle)
+        }
+    }
+}
+
+private struct HoverToolbarIconButtonStyle: ButtonStyle {
+    var restingBackground: Bool = false
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(width: 26, height: 26)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(
+                        configuration.isPressed
+                            ? Color.primary.opacity(0.14)
+                            : (isHovered ? Color.primary.opacity(0.10) : (restingBackground ? Color.primary.opacity(0.06) : Color.clear))
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
+            .onHover { hovering in
+                isHovered = hovering
+            }
+    }
+}
+
 private struct HoverPopoverVisualBackground: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
@@ -56,7 +113,7 @@ struct HoverControlPanelView: View {
             Color.clear
                 .frame(height: 6)
 
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 topBar
                 desktopControlCard
                 tokenPreviewCard
@@ -65,20 +122,20 @@ struct HoverControlPanelView: View {
                 }
                 footerBar
             }
-            .padding(12)
-            .frame(width: 324)
+            .padding(16)
+            .frame(width: 376)
             .background(
                 ZStack {
                     HoverPopoverVisualBackground()
-                    Color(nsColor: .windowBackgroundColor).opacity(0.68)
+                    Color(nsColor: .windowBackgroundColor).opacity(0.74)
                 }
             )
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.16), lineWidth: 0.75)
             )
-            .shadow(color: Color.black.opacity(0.28), radius: 14, x: 0, y: 6)
+            .shadow(color: Color.black.opacity(0.28), radius: 16, x: 0, y: 6)
         }
         .padding(.horizontal, 8)
         .padding(.bottom, 10)
@@ -99,23 +156,23 @@ struct HoverControlPanelView: View {
     }
 
     private var topBar: some View {
-        HStack(spacing: 7) {
-            BrandAppIconBadge(size: 20)
+        HStack(spacing: 8) {
+            BrandAppIconBadge(size: 22)
 
             Text("AgyDock")
-                .dockFont(13, weight: .semibold, maxScale: 1.12)
+                .dockFont(14, weight: .semibold, maxScale: 1.12)
 
             Text(tokenStore.globalPreview.scopeLabel)
-                .dockFont(10, weight: .medium, maxScale: 1.10)
+                .dockFont(10.5, weight: .medium, maxScale: 1.10)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2.5)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
                 .background(Color.primary.opacity(0.07))
                 .clipShape(Capsule())
 
-            Spacer(minLength: 4)
+            Spacer(minLength: 6)
 
             if syncManager.config.enabled {
                 Button {
@@ -125,17 +182,16 @@ struct HoverControlPanelView: View {
                         if syncManager.isSyncing {
                             ProgressView()
                                 .controlSize(.small)
-                                .scaleEffect(0.66)
+                                .scaleEffect(0.68)
                         } else {
-                            Image(systemName: syncManager.lastSyncError != nil ? "exclamationmark.icloud" : "icloud.and.arrow.up.down")
-                                .font(.system(size: 11.5, weight: .medium))
+                            Image(systemName: syncManager.lastSyncError != nil ? "exclamationmark.icloud" : "arrow.clockwise.icloud")
+                                .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(syncManager.lastSyncError != nil ? Color.orange : Color.accentColor)
                         }
                     }
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
+                    .frame(width: 26, height: 26)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(HoverToolbarIconButtonStyle())
                 .disabled(syncManager.isSyncing)
                 .help(syncManager.lastSyncError ?? "立即与 Google Drive 同步（\(syncManager.lastSyncedText)）")
             }
@@ -151,75 +207,96 @@ struct HoverControlPanelView: View {
                     if tokenStore.isScanning {
                         ProgressView()
                             .controlSize(.small)
-                            .scaleEffect(0.66)
+                            .scaleEffect(0.68)
                     } else {
                         Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.secondary)
                     }
                 }
-                .frame(width: 24, height: 24)
-                .contentShape(Rectangle())
+                .frame(width: 26, height: 26)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(HoverToolbarIconButtonStyle())
             .disabled(tokenStore.isScanning)
             .help("刷新统计（按住 ⌥ 点击可强制全量重扫）")
 
             Button {
                 onDismiss()
-                appController.setMainWindowVisible(true, section: nil, settingsTab: nil)
+                appController.setMainWindowVisible(true, section: nil, settingsTab: nil, forceActivate: true)
             } label: {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.secondary)
-                    .frame(width: 24, height: 24)
-                    .background(Color.primary.opacity(0.06))
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .contentShape(Rectangle())
+                    .frame(width: 26, height: 26)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(HoverToolbarIconButtonStyle(restingBackground: true))
             .help("展开主浮窗")
         }
     }
 
     private var desktopControlCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                HStack(spacing: 7) {
                     Image(systemName: appController.isMainWindowVisible ? "macwindow" : "menubar.dock.rectangle")
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(appController.isMainWindowVisible ? Color.accentColor : Color.secondary)
                     Text("显示桌面浮窗")
-                        .dockFont(11.5, weight: .medium, maxScale: 1.12)
+                        .dockFont(12, weight: .medium, maxScale: 1.12)
+                }
+                if !appController.isMainWindowVisible {
+                    Text("已收起")
+                        .dockFont(10, weight: .medium, maxScale: 1.08)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2)
+                        .background(Color.primary.opacity(0.07))
+                        .clipShape(Capsule())
                 }
                 Spacer()
                 Toggle("", isOn: Binding(
                     get: { appController.isMainWindowVisible },
                     set: { show in
-                        appController.setMainWindowVisible(show, section: nil, settingsTab: nil)
+                        appController.setMainWindowVisible(show, section: nil, settingsTab: nil, forceActivate: false)
                     }
                 ))
                 .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
+                .toggleStyle(AlwaysActiveSwitchStyle())
             }
 
-            HStack(spacing: 6) {
+            Divider().opacity(0.14)
+
+            HStack(spacing: 8) {
                 Text("窗口层级")
-                    .dockFont(11)
+                    .dockFont(11.5)
                     .foregroundStyle(.secondary)
                 Spacer()
                 DockPillPicker(
                     options: WindowMode.allCases,
                     selection: $todoStore.windowMode,
                     isVisuallyActive: true,
-                    horizontalPadding: 8,
-                    verticalPadding: 3,
-                    fontSize: 10.5
+                    horizontalPadding: 10,
+                    verticalPadding: 4,
+                    fontSize: 11
                 ) { $0.title }
             }
+
+            HStack(spacing: 8) {
+                Text("通知栏胶囊")
+                    .dockFont(11.5)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                DockPillPicker(
+                    options: CapsuleDisplayMode.allCases,
+                    selection: $appController.capsuleDisplayMode,
+                    isVisuallyActive: true,
+                    horizontalPadding: 10,
+                    verticalPadding: 4,
+                    fontSize: 11
+                ) { $0.shortLabel }
+            }
         }
-        .dockCard(isActive: true, cornerRadius: 11, padding: 10)
+        .dockCard(isActive: true, cornerRadius: 12, padding: 13)
     }
 
     private var tokenPreviewCard: some View {
@@ -227,33 +304,34 @@ struct HoverControlPanelView: View {
         let topModels = Array(snap.modelRows.prefix(3))
         let topSum = topModels.reduce(Int64(0)) { $0 + $1.totals.totalTokens }
         let otherTokens = max(Int64(0), snap.totals.totalTokens - topSum)
+        let modelTooltip = buildModelBreakdownTooltip(snap: snap)
 
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
+        return VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 8) {
                 Text("Token 预览")
-                    .dockFont(11.5, weight: .semibold, maxScale: 1.12)
+                    .dockFont(12, weight: .semibold, maxScale: 1.12)
 
                 DockPillPicker(
                     options: HoverTokenPreviewRange.allCases,
                     selection: $previewRange,
                     isVisuallyActive: true,
-                    horizontalPadding: 7,
-                    verticalPadding: 2.5,
-                    fontSize: 10
+                    horizontalPadding: 9,
+                    verticalPadding: 3.5,
+                    fontSize: 10.5
                 ) { $0.label }
 
-                Spacer(minLength: 2)
+                Spacer(minLength: 4)
 
                 Button {
                     onDismiss()
-                    appController.setMainWindowVisible(true, section: .token, settingsTab: nil)
+                    appController.setMainWindowVisible(true, section: .token, settingsTab: nil, forceActivate: true)
                 } label: {
-                    HStack(spacing: 2) {
+                    HStack(spacing: 2.5) {
                         Text("详情")
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 9, weight: .semibold))
+                            .font(.system(size: 9.5, weight: .semibold))
                     }
-                    .dockFont(10.5, weight: .medium, maxScale: 1.12)
+                    .dockFont(11, weight: .medium, maxScale: 1.12)
                     .foregroundStyle(Color.accentColor)
                     .contentShape(Rectangle())
                 }
@@ -264,45 +342,45 @@ struct HoverControlPanelView: View {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small).scaleEffect(0.75)
                     Text("正在扫描本地对话记录…")
-                        .dockFont(11)
+                        .dockFont(11.5)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 6)
             } else {
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(TokenFormat.chineseCompact(snap.totals.totalTokens))
-                        .dockFont(22, weight: .bold, role: .rounded, maxScale: 1.12)
+                        .dockFont(26, weight: .bold, role: .rounded, maxScale: 1.12)
                         .monospacedDigit()
                         .foregroundStyle(.primary)
 
                     Text("总 Token")
-                        .dockFont(10.5)
+                        .dockFont(11)
                         .foregroundStyle(.secondary)
 
                     Spacer()
 
                     Text("命中 \(TokenFormat.percent(snap.totals.cacheHitRate))")
-                        .dockFont(10, weight: .medium, role: .rounded, maxScale: 1.10)
+                        .dockFont(10.5, weight: .medium, role: .rounded, maxScale: 1.10)
                         .monospacedDigit()
                         .foregroundStyle(Color(red: 0.15, green: 0.71, blue: 0.81))
-                        .padding(.horizontal, 6.5)
-                        .padding(.vertical, 2)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
                         .background(Color(red: 0.15, green: 0.71, blue: 0.81).opacity(0.14))
                         .clipShape(Capsule())
                 }
 
-                HStack(spacing: 10) {
-                    HStack(spacing: 4) {
+                HStack(spacing: 12) {
+                    HStack(spacing: 4.5) {
                         Circle()
                             .fill(Color(red: 0.24, green: 0.76, blue: 0.52))
-                            .frame(width: 5, height: 5)
+                            .frame(width: 5.5, height: 5.5)
                         Text("净消耗 \(TokenFormat.chineseCompact(snap.totals.netTokens))")
                             .monospacedDigit()
                     }
-                    HStack(spacing: 4) {
+                    HStack(spacing: 4.5) {
                         Circle()
                             .fill(Color(red: 0.95, green: 0.60, blue: 0.29))
-                            .frame(width: 5, height: 5)
+                            .frame(width: 5.5, height: 5.5)
                         Text("\(TokenFormat.exactInt(snap.totals.calls)) 次调用")
                             .monospacedDigit()
                     }
@@ -310,7 +388,7 @@ struct HoverControlPanelView: View {
                     Text("\(snap.activeConversationCount) 会话")
                         .monospacedDigit()
                 }
-                .dockFont(10.5, role: .rounded, maxScale: 1.10)
+                .dockFont(11, role: .rounded, maxScale: 1.10)
                 .foregroundStyle(.secondary)
 
                 if snap.totals.totalTokens > 0 && !topModels.isEmpty {
@@ -320,25 +398,26 @@ struct HoverControlPanelView: View {
                         HStack(spacing: 1.5) {
                             ForEach(Array(topModels.enumerated()), id: \.element.id) { idx, row in
                                 let frac = CGFloat(Double(row.totals.totalTokens) / denom)
-                                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                RoundedRectangle(cornerRadius: 3.5, style: .continuous)
                                     .fill(ProjectStyle.chartColor(index: idx))
                                     .frame(width: max(4, (w - CGFloat(topModels.count) * 1.5) * frac))
                             }
                             if otherTokens > 0 {
-                                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                RoundedRectangle(cornerRadius: 3.5, style: .continuous)
                                     .fill(Color.secondary.opacity(0.35))
                                     .frame(maxWidth: .infinity)
                             }
                         }
                     }
-                    .frame(height: 6)
+                    .frame(height: 7)
+                    .help(modelTooltip)
 
-                    HStack(spacing: 8) {
+                    HStack(spacing: 12) {
                         ForEach(Array(topModels.prefix(2).enumerated()), id: \.element.id) { idx, row in
-                            HStack(spacing: 4) {
+                            HStack(spacing: 4.5) {
                                 Circle()
                                     .fill(ProjectStyle.chartColor(index: idx))
-                                    .frame(width: 5.5, height: 5.5)
+                                    .frame(width: 6, height: 6)
                                 Text("\(TokenFormat.compactModelName(row.model)) \(TokenFormat.sharePercent(row.share))")
                                     .lineLimit(1)
                                     .truncationMode(.tail)
@@ -346,31 +425,32 @@ struct HoverControlPanelView: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    .dockFont(10, role: .rounded, maxScale: 1.10)
+                    .dockFont(10.5, role: .rounded, maxScale: 1.10)
                     .foregroundStyle(.secondary)
+                    .help(modelTooltip)
                 } else {
                     Text("当前周期暂无消耗记录")
-                        .dockFont(10.5)
+                        .dockFont(11)
                         .foregroundStyle(.secondary)
                 }
             }
         }
-        .dockCard(isActive: true, cornerRadius: 11, padding: 10)
+        .dockCard(isActive: true, cornerRadius: 12, padding: 13)
     }
 
     private var todoQuickCard: some View {
         let todos = quickOpenTodos
 
-        return VStack(alignment: .leading, spacing: 7) {
+        return VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
                 Text("待办速览")
-                    .dockFont(11.5, weight: .semibold, maxScale: 1.12)
+                    .dockFont(12, weight: .semibold, maxScale: 1.12)
                 Text("\(todoStore.openCount)")
-                    .dockFont(10, weight: .semibold, role: .rounded, maxScale: 1.10)
+                    .dockFont(10.5, weight: .semibold, role: .rounded, maxScale: 1.10)
                     .monospacedDigit()
                     .foregroundStyle(Color.accentColor)
-                    .padding(.horizontal, 5.5)
-                    .padding(.vertical, 0.5)
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 1)
                     .background(Color.accentColor.opacity(0.16))
                     .clipShape(Capsule())
 
@@ -378,14 +458,14 @@ struct HoverControlPanelView: View {
 
                 Button {
                     onDismiss()
-                    appController.setMainWindowVisible(true, section: .todo, settingsTab: nil)
+                    appController.setMainWindowVisible(true, section: .todo, settingsTab: nil, forceActivate: true)
                 } label: {
-                    HStack(spacing: 2) {
+                    HStack(spacing: 2.5) {
                         Text("查看全部")
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 9, weight: .semibold))
+                            .font(.system(size: 9.5, weight: .semibold))
                     }
-                    .dockFont(10.5, weight: .medium, maxScale: 1.12)
+                    .dockFont(11, weight: .medium, maxScale: 1.12)
                     .foregroundStyle(Color.accentColor)
                     .contentShape(Rectangle())
                 }
@@ -395,23 +475,23 @@ struct HoverControlPanelView: View {
             if todos.isEmpty {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 12))
+                        .font(.system(size: 13))
                         .foregroundStyle(.green)
                     Text("所有待办已完成")
-                        .dockFont(11)
+                        .dockFont(11.5)
                         .foregroundStyle(.secondary)
                 }
-                .padding(.vertical, 2)
+                .padding(.vertical, 3)
             } else {
                 ForEach(todos) { item in
-                    HStack(spacing: 7) {
+                    HStack(spacing: 8) {
                         Button {
                             todoStore.toggleCompleted(id: item.id)
                         } label: {
                             Image(systemName: "circle")
-                                .font(.system(size: 13.5))
+                                .font(.system(size: 14))
                                 .foregroundStyle(item.priority.color)
-                                .frame(width: 18, height: 18)
+                                .frame(width: 19, height: 19)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -421,28 +501,52 @@ struct HoverControlPanelView: View {
                             .fill(ProjectStyle.color(for: item.project))
                             .frame(width: 6, height: 6)
 
-                        Text(item.title)
-                            .dockFont(11, weight: .medium, maxScale: 1.10)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button {
+                            onDismiss()
+                            appController.setMainWindowVisible(true, section: .todo, settingsTab: nil, forceActivate: true)
+                        } label: {
+                            Text(item.title)
+                                .dockFont(11.5, weight: .medium, maxScale: 1.10)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("打开主浮窗查看待办详情")
 
                         if item.priority != .none {
                             Text(item.priority.label)
-                                .dockFont(9.5, weight: .semibold, maxScale: 1.08)
-                                .padding(.horizontal, 4.5)
-                                .padding(.vertical, 1)
+                                .dockFont(10, weight: .semibold, maxScale: 1.08)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
                                 .background(item.priority.color.opacity(0.16))
                                 .foregroundStyle(item.priority.color)
-                                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                        }
+
+                        if !item.conversationId.isEmpty || !item.conversationTitle.isEmpty {
+                            Button {
+                                onDismiss()
+                                todoStore.jumpToConversation(item: item)
+                            } label: {
+                                Image(systemName: "arrow.up.forward.app")
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 20, height: 20)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help("复制来源对话标题并唤起 Antigravity")
                         }
                     }
-                    .padding(.vertical, 2)
-                    .hoverRowHighlight(cornerRadius: 6)
+                    .padding(.vertical, 4)
+                    .padding(.horizontal, 4)
+                    .hoverRowHighlight(cornerRadius: 7)
                 }
             }
         }
-        .dockCard(isActive: true, cornerRadius: 11, padding: 10)
+        .dockCard(isActive: true, cornerRadius: 12, padding: 13)
     }
 
     private var footerBar: some View {
@@ -453,22 +557,26 @@ struct HoverControlPanelView: View {
                     appController.openSystemLoginItemsSettings()
                 } else {
                     appController.setLaunchAtLogin(!appController.isLaunchAtLoginEnabled)
+                    if appController.launchAtLoginError != nil {
+                        onDismiss()
+                        appController.setMainWindowVisible(true, section: nil, settingsTab: "general", forceActivate: true)
+                    }
                 }
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: 5) {
                     Circle()
                         .fill(
                             appController.isLaunchAtLoginEnabled
                                 ? Color.green
                                 : (appController.launchAtLoginNeedsApproval ? Color.orange : Color.secondary.opacity(0.4))
                         )
-                        .frame(width: 6, height: 6)
+                        .frame(width: 6.5, height: 6.5)
                     Text(appController.launchAtLoginNeedsApproval ? "需系统批准" : "开机自启")
-                        .dockFont(10.5, weight: .medium, maxScale: 1.10)
+                        .dockFont(11, weight: .medium, maxScale: 1.10)
                         .foregroundStyle(appController.isLaunchAtLoginEnabled ? Color.primary : Color.secondary)
                 }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
                 .background(Color.primary.opacity(0.06))
                 .clipShape(Capsule())
                 .contentShape(Capsule())
@@ -480,13 +588,13 @@ struct HoverControlPanelView: View {
 
             Button {
                 onDismiss()
-                appController.setMainWindowVisible(true, section: nil, settingsTab: "capsule")
+                appController.setMainWindowVisible(true, section: nil, settingsTab: "capsule", forceActivate: true)
             } label: {
                 Label("设置", systemImage: "gearshape")
-                    .dockFont(10.5, weight: .medium, maxScale: 1.10)
+                    .dockFont(11, weight: .medium, maxScale: 1.10)
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
                     .background(Color.primary.opacity(0.06))
                     .clipShape(Capsule())
                     .contentShape(Capsule())
@@ -498,15 +606,28 @@ struct HoverControlPanelView: View {
                 appController.quitApp()
             } label: {
                 Label("退出", systemImage: "power")
-                    .dockFont(10.5, weight: .medium, maxScale: 1.10)
+                    .dockFont(11, weight: .medium, maxScale: 1.10)
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
                     .background(Color.primary.opacity(0.06))
                     .clipShape(Capsule())
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
         }
+        .padding(.top, 2)
+    }
+
+    private func buildModelBreakdownTooltip(snap: TokenSnapshot) -> String {
+        guard !snap.modelRows.isEmpty else { return "" }
+        let top = snap.modelRows.prefix(5)
+        var lines = top.map { row in
+            "\(TokenFormat.compactModelName(row.model))：\(TokenFormat.chineseCompact(row.totals.totalTokens))（\(TokenFormat.sharePercent(row.share))）"
+        }
+        if snap.modelRows.count > 5 {
+            lines.append("其余 \(snap.modelRows.count - 5) 个模型")
+        }
+        return lines.joined(separator: "\n")
     }
 }

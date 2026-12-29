@@ -293,7 +293,7 @@ struct TokenDashboardView: View {
                 Button {
                     syncManager.syncNow(force: true)
                 } label: {
-                    Image(systemName: syncManager.lastSyncError != nil ? "exclamationmark.icloud" : "icloud.and.arrow.up.down")
+                    Image(systemName: syncManager.lastSyncError != nil ? "exclamationmark.icloud" : "arrow.clockwise.icloud")
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(syncManager.lastSyncError != nil ? Color.orange : Color.accentColor)
                         .frame(width: 22, height: 22)

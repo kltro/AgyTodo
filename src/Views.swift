@@ -1396,7 +1396,7 @@ struct AgyDockRootView: View {
                 }
                 .toggleStyle(.switch)
                 .controlSize(.small)
-                Text("开启后在总 Token 右侧附带「· \(todoStoreBadgeCount)」提示")
+                Text("开启后在总 Token 右侧显示待办数微徽章（当前 \(todoStoreBadgeCount) 项）")
                     .dockFont(10)
                     .foregroundStyle(.secondary)
             }

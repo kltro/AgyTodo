@@ -13,22 +13,22 @@ enum BrandIcon {
             NSColor.labelColor.setStroke()
             NSColor.labelColor.setFill()
 
-            // 上半部对称几何 A 尖峰折线
+            // 上半部对称几何 A 尖峰折线（抬高底脚以拉开与底座横条的间距，避免小字号粘连成 △）
             let chevron = NSBezierPath()
-            chevron.lineWidth = max(1.6, w * 0.145)
+            chevron.lineWidth = max(1.45, w * 0.13)
             chevron.lineCapStyle = .round
             chevron.lineJoinStyle = .round
-            chevron.move(to: NSPoint(x: cx - w * 0.30, y: rect.minY + h * 0.34))
-            chevron.line(to: NSPoint(x: cx, y: rect.minY + h * 0.85))
-            chevron.line(to: NSPoint(x: cx + w * 0.30, y: rect.minY + h * 0.34))
+            chevron.move(to: NSPoint(x: cx - w * 0.29, y: rect.minY + h * 0.42))
+            chevron.line(to: NSPoint(x: cx, y: rect.minY + h * 0.88))
+            chevron.line(to: NSPoint(x: cx + w * 0.29, y: rect.minY + h * 0.42))
             chevron.stroke()
 
             // 底部圆角 Dock 胶囊横条
-            let barHeight = max(1.8, h * 0.15)
+            let barHeight = max(1.5, h * 0.13)
             let barRect = NSRect(
-                x: cx - w * 0.34,
-                y: rect.minY + h * 0.12,
-                width: w * 0.68,
+                x: cx - w * 0.32,
+                y: rect.minY + h * 0.08,
+                width: w * 0.64,
                 height: barHeight
             )
             let bar = NSBezierPath(roundedRect: barRect, xRadius: barHeight / 2, yRadius: barHeight / 2)

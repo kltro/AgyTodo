@@ -1031,7 +1031,7 @@
     const metrics = state.capsuleMetrics || state.token?.capsuleMetrics || {};
     const metricPreview = metrics[metric] || "—";
     document.getElementById("capsuleMetricValLabel").textContent = metricPreview;
-    document.getElementById("capsuleTodoCountHint").textContent = `开启后在总 Token 右侧附带「· ${state.todos?.openCount ?? 0}」`;
+    document.getElementById("capsuleTodoCountHint").textContent = `开启后在总 Token 右侧显示待办数微徽章（当前 ${state.todos?.openCount ?? 0} 项）`;
 
     const launch = state.launchAtLogin || {};
     const chkLaunch = document.getElementById("chkWinLaunchAtLogin");
@@ -1043,7 +1043,7 @@
         ? "仅 Windows 环境支持注册表开机自启（当前为预览模式）"
         : "登录 Windows 后自动启动并常驻系统托盘");
 
-    document.getElementById("appVersionBadge").textContent = `v${state.version || "2.0.0"}`;
+    document.getElementById("appVersionBadge").textContent = `v${state.version || "2.0.1"}`;
     const devName = state.sync?.config?.deviceName || "Windows";
     document.getElementById("generalDeviceName").textContent = `当前设备：${devName}`;
   }

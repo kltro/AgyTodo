@@ -112,7 +112,7 @@ class Win32WindowController:
             return (0, 0, 1440, 900)
 
     @classmethod
-    def configure_floating_tool_window(cls, title: str) -> None:
+    def configure_floating_tool_window(cls, title: str, round_capsule: bool = False) -> None:
         if sys.platform != "win32":
             return
         try:
@@ -135,6 +135,32 @@ class Win32WindowController:
             ctypes.windll.dwmapi.DwmSetWindowAttribute(
                 hwnd, cls.DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(corner), ctypes.sizeof(corner)
             )
+            if round_capsule:
+                class _CAP_RECT(ctypes.Structure):
+                    _fields_ = [
+                        ("left", ctypes.c_long),
+                        ("top", ctypes.c_long),
+                        ("right", ctypes.c_long),
+                        ("bottom", ctypes.c_long),
+                    ]
+                rc = _CAP_RECT()
+                user32 = ctypes.windll.user32
+                gdi32 = ctypes.windll.gdi32
+                if user32.GetWindowRect(hwnd, ctypes.byref(rc)):
+                    w = max(1, rc.right - rc.left)
+                    h = max(1, rc.bottom - rc.top)
+                    gdi32.CreateRoundRectRgn.argtypes = [
+                        ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int
+                    ]
+                    gdi32.CreateRoundRectRgn.restype = ctypes.c_void_p
+                    user32.SetWindowRgn.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool]
+                    user32.SetWindowRgn.restype = ctypes.c_int
+                    gdi32.DeleteObject.argtypes = [ctypes.c_void_p]
+                    gdi32.DeleteObject.restype = ctypes.c_int
+                    rgn = gdi32.CreateRoundRectRgn(0, 0, w + 1, h + 1, h, h)
+                    if rgn:
+                        if not user32.SetWindowRgn(ctypes.c_void_p(hwnd), rgn, True):
+                            gdi32.DeleteObject(rgn)
         except Exception:
             pass
 
@@ -221,14 +247,14 @@ def compute_initial_bounds(prefs: dict) -> tuple[int, int, int, int]:
 
 def compute_capsule_bounds(prefs: dict) -> tuple[int, int, int, int]:
     wl, wt, wr, wb = Win32WindowController.get_work_area()
-    w, h = 156, 36
+    w = 202 if prefs.get("capsuleShowTodoCount") else 164
+    h = 38
     saved = prefs.get("capsuleBounds")
     if isinstance(saved, dict):
         try:
-            x = int(saved["x"])
-            y = int(saved["y"])
-            if wl <= x <= wr - w and wt <= y <= wb - h:
-                return x, y, w, h
+            x = max(wl, min(int(saved["x"]), wr - w))
+            y = max(wt, min(int(saved["y"]), wb - h))
+            return x, y, w, h
         except Exception:
             pass
     return wr - w - 20, wb - h - 14, w, h
@@ -236,7 +262,7 @@ def compute_capsule_bounds(prefs: dict) -> tuple[int, int, int, int]:
 
 def compute_quick_panel_bounds(source: str, capsule_window: object | None) -> tuple[int, int, int, int]:
     wl, wt, wr, wb = Win32WindowController.get_work_area()
-    w, h = 336, 438
+    w, h = 388, 524
     if source == "capsule" and capsule_window is not None:
         try:
             cx = int(capsule_window.x)  # type: ignore[attr-defined]
@@ -315,6 +341,8 @@ def run_self_test() -> int:
         with urllib.request.urlopen(req_reset, timeout=5) as resp:
             reset_prefs = json.loads(resp.read().decode("utf-8"))
         assert reset_prefs.get("capsuleMetric") == "todayTotal" and reset_prefs.get("capsuleShowTodoCount") is False
+        assert compute_capsule_bounds({"capsuleShowTodoCount": False})[2] == 164
+        assert compute_capsule_bounds({"capsuleShowTodoCount": True})[2] == 202
 
         print(f"SELF_TEST_OK version={boot.get('version')} platform={health.get('platform')} port={srv.port}")
         return 0
@@ -412,14 +440,17 @@ def main() -> int:
         else:
             win32.apply_opacity(float(p.get("activeOpacity") or 1.0))
 
-        # 若当前主窗处于隐藏状态，同步刷新迷你胶囊显隐
+        # 若当前主窗处于隐藏状态，同步刷新迷你胶囊显隐与动态尺寸
         if not window_ref.get("visible"):
             cap = window_ref.get("capsule")
             if cap is not None:
                 try:
                     if p.get("showMiniCapsuleOnMinimize", True):
+                        cx, cy, cw, ch = compute_capsule_bounds(p)
+                        cap.resize(cw, ch)  # type: ignore[attr-defined]
+                        cap.move(cx, cy)  # type: ignore[attr-defined]
                         cap.show()  # type: ignore[attr-defined]
-                        Win32WindowController.configure_floating_tool_window("AgyDock Capsule")
+                        Win32WindowController.configure_floating_tool_window("AgyDock Capsule", round_capsule=True)
                     else:
                         cap.hide()  # type: ignore[attr-defined]
                 except Exception:
@@ -484,11 +515,12 @@ def main() -> int:
                 pass
         p = service.get_prefs()
         if cap is not None and p.get("showMiniCapsuleOnMinimize", True):
-            cx, cy, _, _ = compute_capsule_bounds(p)
+            cx, cy, cw, ch = compute_capsule_bounds(p)
             try:
+                cap.resize(cw, ch)  # type: ignore[attr-defined]
                 cap.move(cx, cy)  # type: ignore[attr-defined]
                 cap.show()  # type: ignore[attr-defined]
-                Win32WindowController.configure_floating_tool_window("AgyDock Capsule")
+                Win32WindowController.configure_floating_tool_window("AgyDock Capsule", round_capsule=True)
                 cap.evaluate_js("window.__AGYDOCK_CAPSULE_RELOAD__ && window.__AGYDOCK_CAPSULE_RELOAD__()")  # type: ignore[attr-defined]
             except Exception:
                 pass

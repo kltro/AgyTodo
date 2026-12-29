@@ -47,7 +47,7 @@ final class DockAppController: ObservableObject {
     @Published private(set) var launchAtLoginStatus: SMAppService.Status = .notRegistered
     @Published var launchAtLoginError: String? = nil
 
-    var onSetMainWindowVisible: ((Bool, DockSection?, String?) -> Void)?
+    var onSetMainWindowVisible: ((Bool, DockSection?, String?, Bool) -> Void)?
     var onShowDockIconChanged: ((Bool) -> Void)?
     var onCapsuleConfigChanged: (() -> Void)?
     var onQuitRequested: (() -> Void)?
@@ -129,8 +129,13 @@ final class DockAppController: ObservableObject {
         SMAppService.openSystemSettingsLoginItems()
     }
 
-    func setMainWindowVisible(_ visible: Bool, section: DockSection? = nil, settingsTab: String? = nil) {
-        onSetMainWindowVisible?(visible, section, settingsTab)
+    func setMainWindowVisible(
+        _ visible: Bool,
+        section: DockSection? = nil,
+        settingsTab: String? = nil,
+        forceActivate: Bool = false
+    ) {
+        onSetMainWindowVisible?(visible, section, settingsTab, forceActivate)
     }
 
     func requestOpenSettings(tab: String? = nil) {

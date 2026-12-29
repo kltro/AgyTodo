@@ -77,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.statusBarController?.refreshAppearance()
         }
 
-        appController.onSetMainWindowVisible = { [weak self] visible, section, settingsTab in
+        appController.onSetMainWindowVisible = { [weak self] visible, section, settingsTab, forceActivate in
             guard let self else { return }
             if let section {
                 self.store.activeSection = section
@@ -87,7 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.syncManager.syncIfNeeded()
             }
             if visible {
-                self.showWindow(activateApp: true)
+                let shouldActivate = forceActivate || (section != nil) || (settingsTab != nil) || (self.store.windowMode != .desktop)
+                self.showWindow(activateApp: shouldActivate)
                 if let settingsTab {
                     self.appController.requestOpenSettings(tab: settingsTab)
                 }
@@ -119,6 +120,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showWindow(activateApp: true)
         return true
+    }
+
+    func applicationDidHide(_ notification: Notification) {
+        appController.isMainWindowVisible = false
+        statusBarController?.refreshAppearance()
+    }
+
+    func applicationDidUnhide(_ notification: Notification) {
+        appController.isMainWindowVisible = window?.isVisible ?? false
+        statusBarController?.refreshAppearance()
     }
 
     private func applyActivationPolicy(showDockIcon: Bool) {
@@ -451,6 +462,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func showWindow(activateApp: Bool) {
         guard let win = window else { return }
+        if NSApp.isHidden {
+            NSApp.unhideWithoutActivation()
+        }
         if activateApp {
             NSApp.activate(ignoringOtherApps: true)
             win.makeKeyAndOrderFront(nil)
@@ -532,6 +546,73 @@ private func runV2Verification() -> Int32 {
     ctrl.capsuleDisplayMode = .hidden
     ctrl.isMainWindowVisible = false
     assert(!ctrl.shouldShowCapsuleInStatusBar, "hidden mode should never show capsule")
+
+    // 4. StatusBarCapsuleNSView 尺寸测量与 NSStatusItem 挂载不塌缩（回归）
+    let probeItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    let capView = StatusBarCapsuleNSView(frame: .zero)
+    capView.translatesAutoresizingMaskIntoConstraints = false
+    if let btn = probeItem.button {
+        btn.title = ""
+        btn.image = nil
+        btn.addSubview(capView)
+        NSLayoutConstraint.activate([
+            capView.leadingAnchor.constraint(equalTo: btn.leadingAnchor),
+            capView.trailingAnchor.constraint(equalTo: btn.trailingAnchor),
+            capView.topAnchor.constraint(equalTo: btn.topAnchor),
+            capView.bottomAnchor.constraint(equalTo: btn.bottomAnchor),
+        ])
+        let compactW = capView.updateState(
+            showCapsule: false,
+            tokenText: "2.5 亿",
+            showTodoCount: false,
+            openTodoCount: 3,
+            isSyncing: false,
+            isHovered: false
+        )
+        assert(compactW >= 26 && compactW <= 32, "Compact icon width out of range: \(compactW)")
+        let capW = capView.updateState(
+            showCapsule: true,
+            tokenText: "2.5 亿",
+            showTodoCount: false,
+            openTodoCount: 3,
+            isSyncing: false,
+            isHovered: false
+        )
+        assert(capW > 50, "Capsule width too narrow: \(capW)")
+        let capWithTodoW = capView.updateState(
+            showCapsule: true,
+            tokenText: "2.5 亿",
+            showTodoCount: true,
+            openTodoCount: 3,
+            isSyncing: false,
+            isHovered: false
+        )
+        assert(capWithTodoW > capW + 15, "Capsule width with todo badge did not expand: \(capWithTodoW) vs \(capW)")
+        probeItem.length = capW
+        btn.layoutSubtreeIfNeeded()
+        assert(btn.bounds.height >= 20, "StatusBarButton height collapsed to \(btn.bounds.height)")
+        assert(capView.trackingAreas.count == 1, "Tracking area not installed on StatusBarCapsuleNSView")
+    }
+    NSStatusBar.system.removeStatusItem(probeItem)
+
+    // 5. HoverControlPanelView intrinsic sizing（绝不为 0）
+    let testTodo = TodoStore()
+    let testToken = TokenStore()
+    let testSync = SyncManager()
+    let hoverHosting = ClickThroughHostingView(
+        rootView: HoverControlPanelView(
+            todoStore: testTodo,
+            tokenStore: testToken,
+            syncManager: testSync,
+            appController: ctrl,
+            onDismiss: {},
+            onContentSizeChanged: {}
+        )
+    )
+    hoverHosting.sizingOptions = [.intrinsicContentSize]
+    hoverHosting.layoutSubtreeIfNeeded()
+    let hFit = hoverHosting.fittingSize
+    assert(hFit.width >= 380 && hFit.height >= 260, "HoverControlPanelView fittingSize invalid: \(hFit)")
 
     print("V2_VERIFICATION_PASSED version=\(AppMetadata.version)")
     return 0

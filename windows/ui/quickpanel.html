@@ -16,32 +16,32 @@
     .qp-shell {
       display: flex;
       flex-direction: column;
-      gap: 9px;
-      padding: 12px;
+      gap: 12px;
+      padding: 15px;
       min-height: 100%;
     }
     .qp-top {
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 8px;
     }
     .qp-brand-ico {
-      width: 20px;
-      height: 20px;
+      width: 22px;
+      height: 22px;
       border-radius: 5px;
       flex-shrink: 0;
     }
     .qp-title {
-      font-size: 13px;
+      font-size: 14px;
       font-weight: 700;
     }
     .qp-scope {
-      font-size: 10px;
+      font-size: 10.5px;
       color: var(--text-secondary);
       background: var(--bg-pill);
-      padding: 2px 7px;
+      padding: 3px 8px;
       border-radius: 99px;
-      max-width: 135px;
+      max-width: 155px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -49,11 +49,11 @@
     .qp-card {
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
-      border-radius: 11px;
-      padding: 10px;
+      border-radius: 12px;
+      padding: 13px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 10px;
     }
     .qp-row {
       display: flex;
@@ -62,27 +62,35 @@
       gap: 8px;
     }
     .qp-card-head {
-      font-size: 11.5px;
+      font-size: 12px;
       font-weight: 600;
+    }
+    .qp-status-pill {
+      font-size: 10px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      background: var(--bg-pill);
+      padding: 2px 7px;
+      border-radius: 99px;
     }
     .qp-link-btn {
       border: none;
       background: transparent;
       color: var(--accent);
-      font-size: 10.5px;
+      font-size: 11px;
       font-weight: 500;
       cursor: pointer;
     }
     .qp-big-val {
-      font-size: 22px;
+      font-size: 26px;
       font-weight: 700;
       font-variant-numeric: tabular-nums;
       line-height: 1.1;
     }
     .qp-hit-pill {
-      font-size: 10px;
+      font-size: 10.5px;
       font-weight: 600;
-      padding: 2px 7px;
+      padding: 3px 8px;
       border-radius: 99px;
       color: var(--cyan);
       background: rgba(56, 189, 248, 0.14);
@@ -91,20 +99,20 @@
     .qp-subline {
       display: flex;
       align-items: center;
-      gap: 10px;
-      font-size: 10.5px;
+      gap: 12px;
+      font-size: 11px;
       color: var(--text-secondary);
       font-variant-numeric: tabular-nums;
     }
     .qp-dot {
       display: inline-block;
-      width: 5px;
-      height: 5px;
+      width: 5.5px;
+      height: 5.5px;
       border-radius: 50%;
-      margin-right: 4px;
+      margin-right: 4.5px;
     }
     .qp-bar-track {
-      height: 6px;
+      height: 7px;
       display: flex;
       gap: 2px;
       border-radius: 4px;
@@ -112,21 +120,21 @@
     }
     .qp-bar-seg {
       height: 100%;
-      border-radius: 3px;
+      border-radius: 3.5px;
     }
     .qp-model-legend {
       display: flex;
-      gap: 8px;
+      gap: 12px;
       flex-wrap: wrap;
-      font-size: 10px;
+      font-size: 10.5px;
       color: var(--text-secondary);
     }
     .qp-todo-row {
       display: flex;
       align-items: center;
-      gap: 7px;
-      padding: 3px 4px;
-      border-radius: 6px;
+      gap: 8px;
+      padding: 5px 6px;
+      border-radius: 7px;
     }
     .qp-todo-row:hover {
       background: var(--bg-pill);
@@ -135,34 +143,39 @@
       border: none;
       background: transparent;
       cursor: pointer;
-      font-size: 13px;
+      font-size: 14px;
       line-height: 1;
       padding: 1px 2px;
     }
     .qp-todo-title {
       flex: 1;
-      font-size: 11px;
+      font-size: 11.5px;
       font-weight: 500;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      cursor: pointer;
+    }
+    .qp-todo-title:hover {
+      color: var(--accent);
     }
     .qp-footer {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
       margin-top: auto;
+      padding-top: 2px;
     }
     .qp-pill-btn {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
+      gap: 5px;
       border: none;
       background: var(--bg-pill);
       color: var(--text-secondary);
-      padding: 4px 8px;
+      padding: 5px 10px;
       border-radius: 99px;
-      font-size: 10.5px;
+      font-size: 11px;
       font-weight: 500;
       cursor: pointer;
     }
@@ -186,16 +199,24 @@
 
     <div class="qp-card">
       <div class="qp-row">
-        <span class="qp-card-head">显示桌面浮窗</span>
-        <input type="checkbox" id="qpMainVisibleChk" />
+        <div style="display:flex;align-items:center;gap:6px">
+          <span class="qp-card-head">显示桌面浮窗</span>
+          <span id="qpHiddenPill" class="qp-status-pill hidden">已收起</span>
+        </div>
+        <input type="checkbox" id="qpMainVisibleChk" class="dock-switch" />
       </div>
+      <div class="hairline soft"></div>
       <div class="qp-row">
-        <span style="font-size:11px;color:var(--text-secondary)">窗口层级</span>
+        <span style="font-size:11.5px;color:var(--text-secondary)">窗口层级</span>
         <div class="seg-control compact" id="qpModeSeg">
           <button type="button" class="seg-btn" data-mode="desktop">贴桌面层</button>
           <button type="button" class="seg-btn" data-mode="floating">置顶</button>
           <button type="button" class="seg-btn" data-mode="normal">普通</button>
         </div>
+      </div>
+      <div class="qp-row">
+        <span style="font-size:11.5px;color:var(--text-secondary)">最小化显示胶囊</span>
+        <input type="checkbox" id="qpMiniCapsuleChk" class="dock-switch" />
       </div>
     </div>
 
@@ -323,7 +344,13 @@
 
         if ((tot.totalTokens || 0) > 0 && topModels.length > 0) {
           const denom = Math.max(1, tot.totalTokens || 1);
-          html += `<div class="qp-bar-track">`;
+          const topRows = snap.modelRows || [];
+          const tooltipLines = topRows.slice(0, 5).map((m) => `${compactModel(m.model)}：${fmtCompact(m.totals?.totalTokens || 0)}（${fmtShare(m.share)}）`);
+          if (topRows.length > 5) {
+            tooltipLines.push(`其余 ${topRows.length - 5} 个模型`);
+          }
+          const tooltipAttr = esc(tooltipLines.join("\n"));
+          html += `<div class="qp-bar-track" title="${tooltipAttr}">`;
           topModels.forEach((m, idx) => {
             const pct = Math.max(2, ((m.totals?.totalTokens || 0) / denom) * 100);
             html += `<div class="qp-bar-seg" style="width:${pct.toFixed(1)}%;background:${CHART_PALETTE[idx % CHART_PALETTE.length]}"></div>`;
@@ -331,7 +358,7 @@
           if (other > 0) {
             html += `<div class="qp-bar-seg" style="flex:1;background:rgba(148,163,184,0.35)"></div>`;
           }
-          html += `</div><div class="qp-model-legend">`;
+          html += `</div><div class="qp-model-legend" title="${tooltipAttr}">`;
           topModels.slice(0, 2).forEach((m, idx) => {
             html += `<span><span class="qp-dot" style="background:${CHART_PALETTE[idx % CHART_PALETTE.length]}"></span>${esc(compactModel(m.model))} ${fmtShare(m.share)}</span>`;
           });
@@ -351,6 +378,8 @@
         syncBtn.style.color = summary.sync?.lastSyncError ? "var(--orange)" : "var(--accent)";
 
         document.getElementById("qpMainVisibleChk").checked = Boolean(summary.isMainWindowVisible);
+        document.getElementById("qpHiddenPill").classList.toggle("hidden", Boolean(summary.isMainWindowVisible));
+        document.getElementById("qpMiniCapsuleChk").checked = summary.showMiniCapsuleOnMinimize !== false;
         document.querySelectorAll("#qpModeSeg [data-mode]").forEach((b) => {
           b.classList.toggle("active", b.getAttribute("data-mode") === summary.windowMode);
         });
@@ -371,7 +400,7 @@
             const pm = PRIO_META[it.priority] || PRIO_META.none;
             return `<div class="qp-todo-row">
               <button type="button" class="qp-todo-check" data-todo-done="${esc(it.id)}" style="color:${pm.color}" title="点击完成">○</button>
-              <span class="qp-todo-title">${esc(it.title)}</span>
+              <span class="qp-todo-title" data-todo-open="${esc(it.id)}" title="点击在主浮窗打开">${esc(it.title)}</span>
               ${it.priority !== "none" ? `<span class="tag-chip" style="color:${pm.color};background:${pm.color}26">${pm.label}</span>` : ""}
             </div>`;
           }).join("");
@@ -379,6 +408,11 @@
             b.addEventListener("click", async () => {
               await apiPost("/api/todos/toggle", { id: b.getAttribute("data-todo-done") });
               await reload();
+            });
+          });
+          list.querySelectorAll("[data-todo-open]").forEach((el) => {
+            el.addEventListener("click", () => {
+              apiPost("/api/window/show", { section: "todo" });
             });
           });
         }
@@ -410,6 +444,10 @@
       });
       document.getElementById("qpMainVisibleChk").addEventListener("change", async (e) => {
         await apiPost("/api/window/toggle-main", { visible: e.target.checked });
+        await reload();
+      });
+      document.getElementById("qpMiniCapsuleChk").addEventListener("change", async (e) => {
+        await apiPost("/api/prefs", { showMiniCapsuleOnMinimize: e.target.checked });
         await reload();
       });
       document.querySelectorAll("#qpModeSeg [data-mode]").forEach((b) => {

@@ -181,7 +181,7 @@
       <div class="switch-block">
         <label class="switch-row">
           <span>最小化时显示迷你 Token 胶囊</span>
-          <input type="checkbox" id="chkMiniCapsule" />
+          <input type="checkbox" id="chkMiniCapsule" class="dock-switch" />
         </label>
         <div class="sub-hint">最小化主浮窗后保留悬浮 Token 胶囊条，悬停可弹出快捷控制面板</div>
       </div>
@@ -203,15 +203,15 @@
       <div class="switch-block">
         <label class="switch-row">
           <span>胶囊附带未完成待办数</span>
-          <input type="checkbox" id="chkCapsuleShowTodoCount" />
+          <input type="checkbox" id="chkCapsuleShowTodoCount" class="dock-switch" />
         </label>
-        <div class="sub-hint" id="capsuleTodoCountHint">开启后在总 Token 右侧附带未完成数量</div>
+        <div class="sub-hint" id="capsuleTodoCountHint">开启后在总 Token 右侧显示待办数微徽章</div>
       </div>
 
       <div class="switch-block">
         <label class="switch-row">
           <span>控制面板显示待办速览</span>
-          <input type="checkbox" id="chkHoverPanelShowTodos" />
+          <input type="checkbox" id="chkHoverPanelShowTodos" class="dock-switch" />
         </label>
         <div class="sub-hint">悬停迷你胶囊或从托盘打开控制面板时展示高优待办并支持快捷勾选</div>
       </div>
@@ -224,13 +224,13 @@
     <div id="settingsSyncPane" class="popover-pane hidden">
       <label class="switch-row">
         <span>启用 Google Drive 多机同步</span>
-        <input type="checkbox" id="chkSyncEnabled" />
+        <input type="checkbox" id="chkSyncEnabled" class="dock-switch" />
       </label>
 
       <div class="switch-block" id="syncTodosSwitchBlock">
         <label class="switch-row">
           <span>同步待办事项</span>
-          <input type="checkbox" id="chkSyncTodos" />
+          <input type="checkbox" id="chkSyncTodos" class="dock-switch" />
         </label>
         <div class="sub-hint">关闭后仅同步 Token 用量，不上传也不拉取待办</div>
       </div>
@@ -238,7 +238,7 @@
       <div class="switch-block">
         <label class="switch-row">
           <span>待办页显示其他设备待办</span>
-          <input type="checkbox" id="chkShowRemoteTodos" />
+          <input type="checkbox" id="chkShowRemoteTodos" class="dock-switch" />
         </label>
         <div class="sub-hint" id="showRemoteTodosHint">关闭后即使云端已合并，界面也只显示本机待办</div>
       </div>
@@ -273,7 +273,7 @@
       <div class="switch-block">
         <label class="switch-row">
           <span>开机自动启动</span>
-          <input type="checkbox" id="chkWinLaunchAtLogin" />
+          <input type="checkbox" id="chkWinLaunchAtLogin" class="dock-switch" />
         </label>
         <div class="sub-hint" id="launchAtLoginHint">登录 Windows 后自动启动并常驻系统托盘</div>
       </div>
@@ -285,7 +285,7 @@
         <div class="about-meta">
           <div class="about-title-row">
             <span class="about-name">AgyDock</span>
-            <span class="badge-pill" id="appVersionBadge">v2.0.0</span>
+            <span class="badge-pill" id="appVersionBadge">v2.0.1</span>
           </div>
           <div class="sub-hint" id="generalDeviceName">当前设备：Windows</div>
         </div>
