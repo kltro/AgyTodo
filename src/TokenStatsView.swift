@@ -7,6 +7,7 @@ struct TokenStatsView: View {
 
     @State private var expandedStatsDay: String? = nil
     @State private var expandedStatsModel: String? = nil
+    @State private var showAllStatsDays = false
     @State private var showAllStatsModels = false
 
     private let kpiColumns = [
@@ -41,6 +42,9 @@ struct TokenStatsView: View {
                 statsModelBreakdownCard
                 statsTopConversationsCard
             }
+        }
+        .onChange(of: tokenStore.selectedRange) { _, _ in
+            showAllStatsDays = false
         }
     }
 
@@ -130,7 +134,8 @@ struct TokenStatsView: View {
     }
 
     private var statsDailyTrendCard: some View {
-        let rows = Array(tokenStore.snapshot.dailyRows.prefix(14))
+        let allRows = tokenStore.snapshot.dailyRows
+        let rows = showAllStatsDays ? allRows : Array(allRows.prefix(14))
         let maxValue = max(
             Int64(1),
             rows.map { tokenStore.metricMode == .total ? $0.totals.totalTokens : $0.totals.netTokens }.max() ?? 1
@@ -140,7 +145,28 @@ struct TokenStatsView: View {
             HStack {
                 Text("每日趋势")
                     .dockFont(12, weight: .semibold)
+                if !allRows.isEmpty {
+                    Text("(\(allRows.count) 天)")
+                        .dockFont(11)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
+                if allRows.count > 14 {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            showAllStatsDays.toggle()
+                        }
+                    } label: {
+                        Text(showAllStatsDays ? "收起" : "展开全部")
+                            .dockFont(10.5)
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
                 DockPillPicker(
                     options: TokenMetricMode.allCases,
                     selection: $tokenStore.metricMode,

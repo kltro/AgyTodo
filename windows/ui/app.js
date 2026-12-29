@@ -61,6 +61,7 @@
     expandedModels: new Set(),
     expandedConvs: new Set(),
     expandedWeeks: new Set(),
+    showAllDays: false,
     showAllModels: false,
     showMoreConvs: false,
 
@@ -70,7 +71,7 @@
     sync: null,
     launchAtLogin: { supported: false, enabled: false },
     capsuleMetrics: null,
-    version: "2.0.3",
+    version: "2.0.4",
     editingTodo: null,
     pendingDeleteTodo: null,
     lastTokenFetchMs: 0,
@@ -444,7 +445,8 @@
     const t = s.totals;
     const isNet = state.metricMode === "net";
     const dailyRows = s.dailyRows || [];
-    const maxDay = Math.max(1, ...dailyRows.map((r) => isNet ? r.totals.netTokens : r.totals.totalTokens));
+    const shownDays = state.showAllDays ? dailyRows : dailyRows.slice(0, 14);
+    const maxDay = Math.max(1, ...shownDays.map((r) => isNet ? r.totals.netTokens : r.totals.totalTokens));
     const modelRows = s.modelRows || [];
     const shownModels = state.showAllModels ? modelRows : modelRows.slice(0, 6);
     const maxModel = Math.max(1, ...modelRows.map((m) => m.totals.totalTokens));
@@ -475,13 +477,16 @@
 
       <div class="dock-card">
         <div class="card-head">
-          <span class="card-title">每日趋势</span>
-          <div class="seg-control compact">
-            <button type="button" class="seg-btn ${!isNet ? "active" : ""}" data-metric="total">总计</button>
-            <button type="button" class="seg-btn ${isNet ? "active" : ""}" data-metric="net">去缓存</button>
+          <span class="card-title">每日趋势 ${dailyRows.length ? `<span class="card-sub">(${dailyRows.length} 天)</span>` : ""}</span>
+          <div style="display:flex;align-items:center;gap:6px">
+            ${dailyRows.length > 14 ? `<button type="button" class="btn-secondary-sm" id="btnToggleAllDays">${state.showAllDays ? "收起" : "展开全部"}</button>` : ""}
+            <div class="seg-control compact">
+              <button type="button" class="seg-btn ${!isNet ? "active" : ""}" data-metric="total">总计</button>
+              <button type="button" class="seg-btn ${isNet ? "active" : ""}" data-metric="net">去缓存</button>
+            </div>
           </div>
         </div>
-        ${dailyRows.length === 0 ? `<div class="card-sub">该区间暂无记录</div>` : dailyRows.slice(0, 14).map((r) => {
+        ${dailyRows.length === 0 ? `<div class="card-sub">该区间暂无记录</div>` : shownDays.map((r) => {
           const val = isNet ? r.totals.netTokens : r.totals.totalTokens;
           const pct = Math.max(3, (val / maxDay) * 100);
           return `<div class="daily-trend-row" title="${esc(r.shortLabel)} · ${fmtExact(val)} Token（${fmtExact(r.totals.calls)} 次）">
@@ -539,6 +544,10 @@
         state.metricMode = b.getAttribute("data-metric");
         renderToken();
       });
+    });
+    document.getElementById("btnToggleAllDays")?.addEventListener("click", () => {
+      state.showAllDays = !state.showAllDays;
+      renderToken();
     });
     document.getElementById("btnToggleAllModels")?.addEventListener("click", () => {
       state.showAllModels = !state.showAllModels;
@@ -1066,7 +1075,7 @@
         ? "仅 Windows 环境支持注册表开机自启（当前为预览模式）"
         : "登录 Windows 后自动启动并常驻系统托盘");
 
-    document.getElementById("appVersionBadge").textContent = `v${state.version || "2.0.3"}`;
+    document.getElementById("appVersionBadge").textContent = `v${state.version || "2.0.4"}`;
     const devName = state.sync?.config?.deviceName || "Windows";
     document.getElementById("generalDeviceName").textContent = `当前设备：${devName}`;
   }
@@ -1180,6 +1189,7 @@
     document.querySelectorAll("#tokenRangeBar [data-range]").forEach((b) => {
       b.addEventListener("click", () => {
         state.selectedRange = b.getAttribute("data-range");
+        state.showAllDays = false;
         refreshTokenView();
       });
     });
