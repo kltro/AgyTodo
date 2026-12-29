@@ -153,6 +153,9 @@ struct HoverControlPanelView: View {
         .onChange(of: todoStore.openCount) { _, _ in
             onContentSizeChanged()
         }
+        .onChange(of: todoStore.showRemoteTodos) { _, _ in
+            onContentSizeChanged()
+        }
     }
 
     private var topBar: some View {
@@ -171,6 +174,7 @@ struct HoverControlPanelView: View {
                 .padding(.vertical, 3)
                 .background(Color.primary.opacity(0.07))
                 .clipShape(Capsule())
+                .help("当前统计范围：\(tokenStore.globalPreview.scopeLabel)（跟随主界面设备筛选）")
 
             Spacer(minLength: 6)
 
@@ -323,6 +327,12 @@ struct HoverControlPanelView: View {
                 Spacer(minLength: 4)
 
                 Button {
+                    tokenStore.subTab = .stats
+                    switch previewRange {
+                    case .today: tokenStore.selectedRange = .today
+                    case .last7Days: tokenStore.selectedRange = .last7Days
+                    case .all: tokenStore.selectedRange = .all
+                    }
                     onDismiss()
                     appController.setMainWindowVisible(true, section: .token, settingsTab: nil, forceActivate: true)
                 } label: {
@@ -502,6 +512,9 @@ struct HoverControlPanelView: View {
                             .frame(width: 6, height: 6)
 
                         Button {
+                            if let currentProj = todoStore.selectedProject, currentProj != item.project {
+                                todoStore.selectedProject = item.project
+                            }
                             onDismiss()
                             appController.setMainWindowVisible(true, section: .todo, settingsTab: nil, forceActivate: true)
                         } label: {
@@ -527,8 +540,9 @@ struct HoverControlPanelView: View {
 
                         if !item.conversationId.isEmpty || !item.conversationTitle.isEmpty {
                             Button {
+                                let devName = resolvedDeviceName(for: item)
                                 onDismiss()
-                                todoStore.jumpToConversation(item: item)
+                                todoStore.jumpToConversation(item: item, resolvedDeviceName: devName)
                             } label: {
                                 Image(systemName: "arrow.up.forward.app")
                                     .font(.system(size: 11.5, weight: .medium))
@@ -617,6 +631,19 @@ struct HoverControlPanelView: View {
             .buttonStyle(.plain)
         }
         .padding(.top, 2)
+    }
+
+    private func resolvedDeviceName(for item: TodoItem) -> String {
+        let devId = item.sourceDeviceId.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !devId.isEmpty {
+            if devId == syncManager.config.deviceId, !syncManager.config.deviceName.isEmpty {
+                return syncManager.config.deviceName
+            }
+            if let dev = tokenStore.availableDevices.first(where: { $0.id == devId }), !dev.name.isEmpty {
+                return dev.name
+            }
+        }
+        return item.sourceDeviceName
     }
 
     private func buildModelBreakdownTooltip(snap: TokenSnapshot) -> String {

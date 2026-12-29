@@ -71,7 +71,7 @@
     sync: null,
     launchAtLogin: { supported: false, enabled: false },
     capsuleMetrics: null,
-    version: "2.0.5",
+    version: "2.0.6",
     editingTodo: null,
     pendingDeleteTodo: null,
     lastTokenFetchMs: 0,
@@ -180,7 +180,7 @@
     bar.classList.remove("hidden");
   }
 
-  function tokenQueryString() {
+  function tokenQueryString(includeDeviceId = true) {
     const q = new URLSearchParams({
       subTab: state.subTab,
       range: state.selectedRange,
@@ -191,7 +191,7 @@
       messageWindow: String(state.messageWindow),
       messageDimension: state.messageDimension,
     });
-    if (state.selectedDeviceId) q.set("deviceId", state.selectedDeviceId);
+    if (includeDeviceId && state.selectedDeviceId) q.set("deviceId", state.selectedDeviceId);
     return q.toString();
   }
 
@@ -1062,7 +1062,9 @@
     });
     const metrics = state.capsuleMetrics || state.token?.capsuleMetrics || {};
     const metricPreview = metrics[metric] || "—";
-    document.getElementById("capsuleMetricValLabel").textContent = metricPreview;
+    const metricValEl = document.getElementById("capsuleMetricValLabel");
+    metricValEl.textContent = metricPreview;
+    metricValEl.title = metrics.scopeLabel ? `当前生效范围：${metrics.scopeLabel}（跟随主界面设备筛选）` : "";
     document.getElementById("capsuleTodoCountHint").textContent = `开启后在总 Token 右侧显示待办数微徽章（当前 ${state.todos?.openCount ?? 0} 项）`;
 
     const launch = state.launchAtLogin || {};
@@ -1075,7 +1077,7 @@
         ? "仅 Windows 环境支持注册表开机自启（当前为预览模式）"
         : "登录 Windows 后自动启动并常驻系统托盘");
 
-    document.getElementById("appVersionBadge").textContent = `v${state.version || "2.0.5"}`;
+    document.getElementById("appVersionBadge").textContent = `v${state.version || "2.0.6"}`;
     const devName = state.sync?.config?.deviceName || "Windows";
     document.getElementById("generalDeviceName").textContent = `当前设备：${devName}`;
   }
@@ -1133,10 +1135,18 @@
     menu.innerHTML = html;
     menu.classList.remove("hidden");
     menu.querySelectorAll("[data-sel-dev]").forEach((b) => {
-      b.addEventListener("click", () => {
-        state.selectedDeviceId = b.getAttribute("data-sel-dev") || null;
+      b.addEventListener("click", async () => {
+        const nextDev = b.getAttribute("data-sel-dev") || null;
+        state.selectedDeviceId = nextDev;
+        state.analysisOffset = 0;
+        state.heatmapPageOffset = 0;
+        state.selectedHeatmapDay = null;
+        state.showAllDays = false;
         menu.classList.add("hidden");
-        refreshTokenView();
+        try {
+          state.prefs = await apiPost("/api/prefs", { selectedDeviceId: nextDev });
+        } catch (_) {}
+        await refreshTokenView();
       });
     });
   }
@@ -1592,14 +1602,36 @@
   }
 
   // 供 pywebview / 托盘主动通知前端立即拉取新状态
-  window.__AGYDOCK_RELOAD__ = async (switchSection, openSettingsTab) => {
+  window.__AGYDOCK_RELOAD__ = async (arg1, arg2) => {
+    const opts = (arg1 && typeof arg1 === "object")
+      ? arg1
+      : { section: arg1, openSettingsTab: arg2 };
+    const switchSection = opts.section;
+    const openSettingsTab = opts.openSettingsTab;
     if (switchSection === "todo" || switchSection === "token") {
       state.section = switchSection;
     }
-    const data = await apiGet(`/api/bootstrap?${tokenQueryString()}`);
+    if (opts.subTab && ["stats", "overview", "analysis"].includes(opts.subTab)) {
+      state.subTab = opts.subTab;
+    }
+    if (opts.range && ["today", "last7Days", "last30Days", "all"].includes(opts.range)) {
+      state.selectedRange = opts.range;
+      state.showAllDays = false;
+    }
+    if (opts.project && state.selectedProject && state.selectedProject !== opts.project) {
+      state.selectedProject = opts.project;
+    }
+    const prevDev = state.selectedDeviceId;
+    const data = await apiGet(`/api/bootstrap?${tokenQueryString(false)}`);
     state.prefs = data.prefs;
     state.todos = data.todos;
     state.token = data.token;
+    state.selectedDeviceId = data.token?.selectedDeviceId ?? data.prefs?.selectedDeviceId ?? null;
+    if (prevDev !== state.selectedDeviceId) {
+      state.selectedHeatmapDay = null;
+      state.analysisOffset = 0;
+      state.heatmapPageOffset = 0;
+    }
     state.sync = data.sync;
     state.launchAtLogin = data.launchAtLogin || state.launchAtLogin;
     state.capsuleMetrics = data.capsuleMetrics || data.token?.capsuleMetrics || state.capsuleMetrics;
@@ -1616,10 +1648,11 @@
 
   async function init() {
     bindGlobalEvents();
-    const data = await apiGet(`/api/bootstrap?${tokenQueryString()}`);
+    const data = await apiGet(`/api/bootstrap?${tokenQueryString(false)}`);
     state.prefs = data.prefs;
     state.todos = data.todos;
     state.token = data.token;
+    state.selectedDeviceId = data.token?.selectedDeviceId ?? data.prefs?.selectedDeviceId ?? null;
     state.sync = data.sync;
     state.launchAtLogin = data.launchAtLogin || state.launchAtLogin;
     state.capsuleMetrics = data.capsuleMetrics || data.token?.capsuleMetrics || state.capsuleMetrics;

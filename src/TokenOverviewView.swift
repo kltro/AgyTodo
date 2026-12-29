@@ -38,6 +38,11 @@ struct TokenOverviewView: View {
             tokenActivityCard
             overviewModelsCard
         }
+        .onChange(of: tokenStore.selectedDeviceId) { _, _ in
+            selectedHeatmapDayKey = nil
+            selectedWeekStart = nil
+            selectedCumulativeDayKey = nil
+        }
     }
 
     private var overviewHeroCard: some View {

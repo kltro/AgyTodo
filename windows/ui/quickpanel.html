@@ -386,7 +386,9 @@
       function render() {
         if (!summary) return;
         applyTheme(summary.prefs);
-        document.getElementById("qpScope").textContent = summary.scopeLabel || "本机";
+        const scopeEl = document.getElementById("qpScope");
+        scopeEl.textContent = summary.scopeLabel || "本机";
+        scopeEl.title = `当前统计范围：${scopeEl.textContent}（跟随主界面设备筛选）`;
         const syncBtn = document.getElementById("qpSyncBtn");
         syncBtn.classList.toggle("hidden", !summary.sync?.config?.enabled);
         syncBtn.style.color = summary.sync?.lastSyncError ? "var(--orange)" : "var(--accent)";
@@ -414,7 +416,7 @@
             const pm = PRIO_META[it.priority] || PRIO_META.none;
             return `<div class="qp-todo-row">
               <button type="button" class="qp-todo-check" data-todo-done="${esc(it.id)}" style="color:${pm.color}" title="点击完成">○</button>
-              <span class="qp-todo-title" data-todo-open="${esc(it.id)}" title="点击在主浮窗打开">${esc(it.title)}</span>
+              <span class="qp-todo-title" data-todo-open="${esc(it.id)}" data-todo-project="${esc(it.project || "")}" title="点击在主浮窗打开">${esc(it.title)}</span>
               ${it.priority !== "none" ? `<span class="tag-chip" style="color:${pm.color};background:${pm.color}26">${pm.label}</span>` : ""}
             </div>`;
           }).join("");
@@ -426,7 +428,10 @@
           });
           list.querySelectorAll("[data-todo-open]").forEach((el) => {
             el.addEventListener("click", () => {
-              apiPost("/api/window/show", { section: "todo" });
+              apiPost("/api/window/show", {
+                section: "todo",
+                project: el.getAttribute("data-todo-project") || "",
+              });
             });
           });
         }
@@ -477,7 +482,7 @@
         });
       });
       document.getElementById("qpTokenDetailBtn").addEventListener("click", () => {
-        apiPost("/api/window/show", { section: "token" });
+        apiPost("/api/window/show", { section: "token", subTab: "stats", range: previewRange });
       });
       document.getElementById("qpTodoAllBtn").addEventListener("click", () => {
         apiPost("/api/window/show", { section: "todo" });

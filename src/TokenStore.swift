@@ -87,6 +87,7 @@ final class TokenStore: ObservableObject {
     nonisolated static let cacheDirURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".gemini/todo", isDirectory: true)
     nonisolated static let cacheFileURL = cacheDirURL.appendingPathComponent("token_cache.json")
+    static let selectedDeviceIdKey = "AgyDockSelectedDeviceId"
 
     private nonisolated static let cacheVersion = 4
     private nonisolated static let maxActiveGapSeconds: TimeInterval = 1800 // 相邻事件间隔 > 30 分钟不计入活跃时长
@@ -146,7 +147,20 @@ final class TokenStore: ObservableObject {
     @Published var availableDevices: [SyncedDeviceInfo] = []
     @Published var selectedDeviceId: String? = nil {
         didSet {
-            if selectedDeviceId != oldValue {
+            let trimmed = selectedDeviceId?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let clean = (trimmed?.isEmpty == false) ? trimmed : nil
+            if selectedDeviceId != clean {
+                selectedDeviceId = clean
+                return
+            }
+            guard selectedDeviceId != oldValue else { return }
+            if let clean {
+                UserDefaults.standard.set(clean, forKey: Self.selectedDeviceIdKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.selectedDeviceIdKey)
+            }
+            if !isSyncingSelectedDeviceFallback {
+                windowOffset = 0
                 rebuildAll()
             }
         }
@@ -174,7 +188,18 @@ final class TokenStore: ObservableObject {
     private var activeParents: [String: String] = [:]
     private var activeOrigins: [String: (name: String, isLocal: Bool)] = [:]
     private var hasCompletedInitialScan = false
+    private var isSyncingSelectedDeviceFallback = false
     private let scanQueue = DispatchQueue(label: "com.agydock.token-scanner", qos: .utility)
+
+    init() {
+        if let saved = UserDefaults.standard.string(forKey: Self.selectedDeviceIdKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !saved.isEmpty {
+            selectedDeviceId = saved
+        } else {
+            selectedDeviceId = nil
+        }
+    }
 
     func refreshIfNeeded(minInterval: TimeInterval = TokenStore.autoRefreshInterval) {
         guard !isScanning else { return }
@@ -268,6 +293,17 @@ final class TokenStore: ObservableObject {
             return "\(dev.name) · \(overview.totalConversations) 会话"
         }
         return "全部 \(availableDevices.count) 台设备 · \(overview.totalConversations) 会话"
+    }
+
+    var analysisSubtitleText: String {
+        if availableDevices.count <= 1 {
+            return "查看本地 Antigravity 的 Token 用量与构成"
+        }
+        if let sel = selectedDeviceId,
+           let dev = availableDevices.first(where: { $0.id == sel }) {
+            return "查看「\(dev.name)」的 Token 用量与构成"
+        }
+        return "查看全部 \(availableDevices.count) 台设备的 Token 用量与构成"
     }
 
     func capsuleValueText(metric: CapsuleTokenMetric) -> String {
@@ -369,19 +405,34 @@ final class TokenStore: ObservableObject {
 
     private func rebuildAll() {
         let syncConfig = SyncConfigStore.loadOrCreate()
-        let merged = Self.mergeDeviceData(
+        var effectiveDeviceId = selectedDeviceId
+        var merged = Self.mergeDeviceData(
             localFiles: localFiles,
             localTitles: localTitles,
             localParents: localParents,
             remoteSnapshots: syncConfig.enabled ? remoteSnapshots : [],
             selfConfig: syncConfig,
-            selectedDeviceId: selectedDeviceId,
+            selectedDeviceId: effectiveDeviceId,
             localUpdatedAt: lastUpdatedAt
         )
-        availableDevices = merged.devices
-        if let sel = selectedDeviceId, !merged.devices.contains(where: { $0.id == sel }) {
-            selectedDeviceId = nil
+        if let sel = effectiveDeviceId, !merged.devices.contains(where: { $0.id == sel }) {
+            effectiveDeviceId = nil
+            if hasCompletedInitialScan {
+                isSyncingSelectedDeviceFallback = true
+                selectedDeviceId = nil
+                isSyncingSelectedDeviceFallback = false
+            }
+            merged = Self.mergeDeviceData(
+                localFiles: localFiles,
+                localTitles: localTitles,
+                localParents: localParents,
+                remoteSnapshots: syncConfig.enabled ? remoteSnapshots : [],
+                selfConfig: syncConfig,
+                selectedDeviceId: nil,
+                localUpdatedAt: lastUpdatedAt
+            )
         }
+        availableDevices = merged.devices
         activeFiles = merged.files
         activeTitles = merged.titles
         activeParents = merged.parents
@@ -402,59 +453,80 @@ final class TokenStore: ObservableObject {
         rebuildToolChart()
         rebuildMessageChart()
 
-        let globalSource: (
-            files: [String: CachedTranscriptEntry],
-            titles: [String: String],
-            parents: [String: String],
-            originByRoot: [String: (name: String, isLocal: Bool)],
-            devices: [SyncedDeviceInfo]
-        )
-        if selectedDeviceId == nil {
-            globalSource = merged
-        } else {
-            globalSource = Self.mergeDeviceData(
-                localFiles: localFiles,
-                localTitles: localTitles,
-                localParents: localParents,
-                remoteSnapshots: syncConfig.enabled ? remoteSnapshots : [],
-                selfConfig: syncConfig,
-                selectedDeviceId: nil,
-                localUpdatedAt: lastUpdatedAt
-            )
-        }
-        let globalScopeLabel = globalSource.devices.count > 1
-            ? "全部 \(globalSource.devices.count) 台设备"
-            : (syncConfig.deviceName.isEmpty ? "本机" : syncConfig.deviceName)
-        let bundle = GlobalTokenPreviewBundle(
-            today: Self.aggregateRange(
-                files: globalSource.files,
-                titles: globalSource.titles,
-                parents: globalSource.parents,
-                origins: globalSource.originByRoot,
-                range: .today,
-                updatedAt: lastUpdatedAt
-            ),
-            last7Days: Self.aggregateRange(
-                files: globalSource.files,
-                titles: globalSource.titles,
-                parents: globalSource.parents,
-                origins: globalSource.originByRoot,
-                range: .last7Days,
-                updatedAt: lastUpdatedAt
-            ),
-            all: Self.aggregateRange(
-                files: globalSource.files,
-                titles: globalSource.titles,
-                parents: globalSource.parents,
-                origins: globalSource.originByRoot,
-                range: .all,
-                updatedAt: lastUpdatedAt
-            ),
-            deviceCount: globalSource.devices.count,
-            scopeLabel: globalScopeLabel
+        let bundle = Self.buildPreviewBundle(
+            files: merged.files,
+            titles: merged.titles,
+            parents: merged.parents,
+            origins: merged.originByRoot,
+            devices: merged.devices,
+            selectedDeviceId: effectiveDeviceId,
+            selfDeviceName: syncConfig.deviceName,
+            updatedAt: lastUpdatedAt
         )
         globalPreview = bundle
         onGlobalPreviewChanged?(bundle)
+    }
+
+    nonisolated static func resolveScopeLabel(
+        devices: [SyncedDeviceInfo],
+        selectedDeviceId: String?,
+        selfDeviceName: String
+    ) -> String {
+        if let sel = selectedDeviceId,
+           let dev = devices.first(where: { $0.id == sel }) {
+            let trimmed = dev.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "本机" : trimmed
+        }
+        if devices.count > 1 {
+            return "全部 \(devices.count) 台设备"
+        }
+        let trimmedSelf = selfDeviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmedSelf.isEmpty ? "本机" : trimmedSelf
+    }
+
+    nonisolated static func buildPreviewBundle(
+        files: [String: CachedTranscriptEntry],
+        titles: [String: String],
+        parents: [String: String],
+        origins: [String: (name: String, isLocal: Bool)],
+        devices: [SyncedDeviceInfo],
+        selectedDeviceId: String?,
+        selfDeviceName: String,
+        updatedAt: Date?
+    ) -> GlobalTokenPreviewBundle {
+        let scopeLabel = resolveScopeLabel(
+            devices: devices,
+            selectedDeviceId: selectedDeviceId,
+            selfDeviceName: selfDeviceName
+        )
+        return GlobalTokenPreviewBundle(
+            today: aggregateRange(
+                files: files,
+                titles: titles,
+                parents: parents,
+                origins: origins,
+                range: .today,
+                updatedAt: updatedAt
+            ),
+            last7Days: aggregateRange(
+                files: files,
+                titles: titles,
+                parents: parents,
+                origins: origins,
+                range: .last7Days,
+                updatedAt: updatedAt
+            ),
+            all: aggregateRange(
+                files: files,
+                titles: titles,
+                parents: parents,
+                origins: origins,
+                range: .all,
+                updatedAt: updatedAt
+            ),
+            deviceCount: devices.count,
+            scopeLabel: scopeLabel
+        )
     }
 
     private func rebuildRangeSnapshot() {
@@ -1092,7 +1164,7 @@ final class TokenStore: ObservableObject {
         return out
     }
 
-    private nonisolated static func mergeDeviceData(
+    nonisolated static func mergeDeviceData(
         localFiles: [String: CachedTranscriptEntry],
         localTitles: [String: String],
         localParents: [String: String],

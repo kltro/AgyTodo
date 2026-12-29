@@ -537,6 +537,98 @@ def run_self_test() -> int:
             svc.set_ui_change_callback(None)
             svc.update_prefs({"bounds": prev_bounds}, notify=False)
 
+        # 验证多设备胶囊口径切换、selectedDeviceId 持久化与失效设备回退
+        import datetime as _dt
+        today_str = _dt.date.today().strftime("%Y-%m-%d")
+        with svc._data_lock:
+            orig_local = dict(svc._local_files)
+            orig_remotes = list(svc._remote_snapshots)
+            orig_cfg = dict(svc._sync_config)
+        prev_sel_dev = svc.get_prefs().get("selectedDeviceId")
+        orig_load_cfg = agy_sync.load_or_create_sync_config
+        sim_cfg = {
+            "enabled": True,
+            "syncTodos": True,
+            "remote": "gdrive:AgyDockSync",
+            "deviceId": "win-local-test",
+            "deviceName": "本机测试",
+        }
+        try:
+            agy_sync.load_or_create_sync_config = lambda: dict(sim_cfg)
+            with svc._data_lock:
+                svc._sync_config = dict(sim_cfg)
+                svc._local_files = {
+                    "c-l1": {
+                        "fileSize": 100,
+                        "byDay": {
+                            today_str: {
+                                "totals": {"calls": 1, "inputTokens": 800, "cacheReadTokens": 0, "outputTokens": 200},
+                                "byModel": {"gemini-test": {"calls": 1, "inputTokens": 800, "cacheReadTokens": 0, "outputTokens": 200}},
+                            }
+                        },
+                    }
+                }
+                svc._remote_snapshots = [
+                    {
+                        "version": 1,
+                        "deviceId": "mac-remote-test",
+                        "deviceName": "远端测试机",
+                        "platform": "macOS",
+                        "updatedAt": "2026-12-29T00:00:00Z",
+                        "files": {
+                            "c-r1": {
+                                "fileSize": 200,
+                                "byDay": {
+                                    today_str: {
+                                        "totals": {"calls": 2, "inputTokens": 4000, "cacheReadTokens": 0, "outputTokens": 1000},
+                                        "byModel": {"gemini-test": {"calls": 2, "inputTokens": 4000, "cacheReadTokens": 0, "outputTokens": 1000}},
+                                    }
+                                },
+                            }
+                        },
+                        "titles": {"c-r1": "Remote Conv"},
+                        "parents": {},
+                    }
+                ]
+
+            def _set_dev(dev_id):
+                r = urllib.request.Request(
+                    f"{srv.url}api/prefs",
+                    data=json.dumps({"selectedDeviceId": dev_id}).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-AgyDock-Token": srv.api_token},
+                    method="POST",
+                )
+                with urllib.request.urlopen(r, timeout=5) as rp:
+                    return json.loads(rp.read().decode("utf-8"))
+
+            _set_dev("mac-remote-test")
+            with urllib.request.urlopen(f"{srv.url}api/capsule-summary", timeout=5) as rp:
+                cap_rem = json.loads(rp.read().decode("utf-8"))
+            assert cap_rem["selectedDeviceId"] == "mac-remote-test"
+            assert cap_rem["scopeLabel"] == "远端测试机", f"Unexpected remote scopeLabel: {cap_rem}"
+            assert cap_rem["preview"]["all"]["totals"]["totalTokens"] == 5000
+
+            _set_dev("win-local-test")
+            with urllib.request.urlopen(f"{srv.url}api/capsule-summary", timeout=5) as rp:
+                cap_loc = json.loads(rp.read().decode("utf-8"))
+            assert cap_loc["selectedDeviceId"] == "win-local-test"
+            assert cap_loc["scopeLabel"] == "本机测试", f"Unexpected local scopeLabel: {cap_loc}"
+            assert cap_loc["preview"]["all"]["totals"]["totalTokens"] == 1000
+
+            _set_dev("non-existent-dev")
+            with urllib.request.urlopen(f"{srv.url}api/capsule-summary", timeout=5) as rp:
+                cap_fb = json.loads(rp.read().decode("utf-8"))
+            assert cap_fb["selectedDeviceId"] is None, f"Invalid device did not fall back: {cap_fb}"
+            assert cap_fb["scopeLabel"] == "全部 2 台设备", f"Unexpected fallback scopeLabel: {cap_fb}"
+            assert cap_fb["preview"]["all"]["totals"]["totalTokens"] == 6000
+        finally:
+            agy_sync.load_or_create_sync_config = orig_load_cfg
+            with svc._data_lock:
+                svc._local_files = orig_local
+                svc._remote_snapshots = orig_remotes
+                svc._sync_config = orig_cfg
+            svc.update_prefs({"selectedDeviceId": prev_sel_dev}, notify=False)
+
         print(f"SELF_TEST_OK version={boot.get('version')} platform={health.get('platform')} port={srv.port}")
         return 0
     finally:
@@ -603,15 +695,27 @@ def main() -> int:
         if not window_ref.get("exiting"):
             _ui_queue.put(fn)
 
-    def reload_frontend(section: str | None = None, open_settings_tab: str | None = None) -> None:
+    def reload_frontend(
+        section: str | None = None,
+        open_settings_tab: str | None = None,
+        sub_tab: str | None = None,
+        token_range: str | None = None,
+        project: str | None = None,
+    ) -> None:
         if window_ref.get("exiting"):
             return
         win = window_ref.get("window")
         if win is not None and window_ref.get("visible"):
             try:
-                arg1 = f"'{section}'" if section else "null"
-                arg2 = f"'{open_settings_tab}'" if open_settings_tab else "null"
-                win.evaluate_js(f"window.__AGYDOCK_RELOAD__ && window.__AGYDOCK_RELOAD__({arg1}, {arg2})")  # type: ignore[attr-defined]
+                payload = {
+                    "section": section,
+                    "openSettingsTab": open_settings_tab,
+                    "subTab": sub_tab,
+                    "range": token_range,
+                    "project": project,
+                }
+                arg_json = json.dumps(payload, ensure_ascii=False)
+                win.evaluate_js(f"window.__AGYDOCK_RELOAD__ && window.__AGYDOCK_RELOAD__({arg_json})")  # type: ignore[attr-defined]
             except Exception:
                 pass
 
@@ -756,7 +860,13 @@ def main() -> int:
             except Exception:
                 pass
 
-    def show_main_window(section: str | None = None, open_settings_tab: str | None = None) -> None:
+    def show_main_window(
+        section: str | None = None,
+        open_settings_tab: str | None = None,
+        sub_tab: str | None = None,
+        token_range: str | None = None,
+        project: str | None = None,
+    ) -> None:
         win = window_ref.get("window")
         cap = window_ref.get("capsule")
         hide_quick_panel()
@@ -771,9 +881,16 @@ def main() -> int:
                 win.show()  # type: ignore[attr-defined]
                 win.restore()  # type: ignore[attr-defined]
                 window_ref["visible"] = True
-                if section or open_settings_tab:
-                    reload_frontend(section, open_settings_tab)
                 apply_prefs_to_window(service.get_prefs(), focused=True)
+                dispatch_ui_bg(
+                    lambda: reload_frontend(
+                        section=section,
+                        open_settings_tab=open_settings_tab,
+                        sub_tab=sub_tab,
+                        token_range=token_range,
+                        project=project,
+                    )
+                )
             except Exception:
                 pass
 
@@ -1010,7 +1127,7 @@ def main() -> int:
         # 后台静默完成初始 Token 扫描与 1 次云同步（零定时轮询）
         def _bg_init() -> None:
             service.ensure_initial_token_scan(force_full=False)
-            reload_frontend()
+            dispatch_ui_bg(reload_frontend)
             cfg = agy_sync.load_or_create_sync_config()
             if cfg.get("enabled"):
                 service.sync_if_needed(min_interval=0)

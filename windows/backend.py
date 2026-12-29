@@ -56,16 +56,24 @@ def _load_agy_sync():
 
 agy_sync = _load_agy_sync()
 
-APP_VERSION = "2.0.5"
+APP_VERSION = "2.0.6"
 PRIORITY_ORDER = {"urgent": 0, "high": 1, "medium": 2, "low": 3, "none": 4}
 FONT_CHOICE_ALLOWED = {"system", "rounded", "serif", "mono"}
 WINDOW_MODE_ALLOWED = {"normal", "floating", "desktop"}
 THEME_ALLOWED = {"system", "dark", "light"}
 CAPSULE_METRIC_ALLOWED = {"todayTotal", "allTotal", "todayNet"}
+_UNSET = object()
 
 
 def win_prefs_file() -> Path:
     return agy_sync.todo_dir() / "win_ui_prefs.json"
+
+
+def _normalize_device_id(val: Any) -> str | None:
+    if val is None:
+        return None
+    s = str(val).strip()
+    return s if s else None
 
 
 def default_prefs() -> dict[str, Any]:
@@ -82,6 +90,7 @@ def default_prefs() -> dict[str, Any]:
         "capsuleShowTodoCount": False,
         "showMiniCapsuleOnMinimize": True,
         "hoverPanelShowTodos": True,
+        "selectedDeviceId": None,
         "bounds": None,
         "capsuleBounds": None,
     }
@@ -124,6 +133,8 @@ def load_prefs() -> dict[str, Any]:
         prefs["showMiniCapsuleOnMinimize"] = raw["showMiniCapsuleOnMinimize"]
     if isinstance(raw.get("hoverPanelShowTodos"), bool):
         prefs["hoverPanelShowTodos"] = raw["hoverPanelShowTodos"]
+    if "selectedDeviceId" in raw:
+        prefs["selectedDeviceId"] = _normalize_device_id(raw.get("selectedDeviceId"))
     if isinstance(raw.get("bounds"), dict):
         prefs["bounds"] = raw["bounds"]
     if isinstance(raw.get("capsuleBounds"), dict):
@@ -145,6 +156,7 @@ def save_prefs(prefs: dict[str, Any]) -> dict[str, Any]:
     merged["capsuleShowTodoCount"] = bool(merged["capsuleShowTodoCount"])
     merged["showMiniCapsuleOnMinimize"] = bool(merged["showMiniCapsuleOnMinimize"])
     merged["hoverPanelShowTodos"] = bool(merged["hoverPanelShowTodos"])
+    merged["selectedDeviceId"] = _normalize_device_id(merged.get("selectedDeviceId"))
     agy_sync.atomic_write_json(win_prefs_file(), merged, indent=2)
     return merged
 
@@ -350,6 +362,7 @@ class AgyDockService:
                 "capsuleShowTodoCount",
                 "showMiniCapsuleOnMinimize",
                 "hoverPanelShowTodos",
+                "selectedDeviceId",
                 "bounds",
                 "capsuleBounds",
             ):
@@ -699,7 +712,7 @@ class AgyDockService:
                     return
         self.refresh_tokens(force_full=force_full)
 
-    def refresh_tokens(self, force_full: bool = False) -> None:
+    def refresh_tokens(self, force_full: bool = False, notify: bool = False) -> None:
         if not self._scan_lock.acquire(blocking=False):
             return
         try:
@@ -730,6 +743,8 @@ class AgyDockService:
             with self._data_lock:
                 self._is_scanning = False
             self._scan_lock.release()
+        if notify:
+            self._notify_ui_changed()
 
     def _reload_remote_device_snapshots_only(self) -> None:
         cfg = agy_sync.load_or_create_sync_config()
@@ -1559,12 +1574,28 @@ class AgyDockService:
                     lines.append(f"- {s['label']}：{format_exact_int(s['total'])}")
         return "\n".join(lines)
 
+    @staticmethod
+    def _resolve_scope_label(devices: list[dict], selected_device_id: str | None, fallback_device_name: str) -> str:
+        if selected_device_id:
+            dev = next((d for d in devices if d["id"] == selected_device_id), None)
+            if dev is not None:
+                name = str(dev.get("name") or "").strip()
+                return name or fallback_device_name or "本机"
+        if len(devices) > 1:
+            return f"全部 {len(devices)} 台设备"
+        return (fallback_device_name or "").strip() or "本机"
+
     def get_token_payload(self, params: dict[str, Any] | None = None) -> dict[str, Any]:
         p = params or {}
         if not self._has_completed_initial_scan:
             self.ensure_initial_token_scan(force_full=False)
 
-        selected_device_id = (p.get("deviceId") or "").strip() or None
+        has_explicit_device = "deviceId" in p
+        if has_explicit_device:
+            selected_device_id = _normalize_device_id(p.get("deviceId"))
+        else:
+            selected_device_id = _normalize_device_id(self.get_prefs().get("selectedDeviceId"))
+
         range_key = p.get("range") if p.get("range") in ("today", "last7Days", "last30Days", "all") else "last7Days"
         sub_tab = p.get("subTab") if p.get("subTab") in ("stats", "overview", "analysis") else "stats"
         analysis_window = 30 if str(p.get("analysisWindow")) == "30" else 7
@@ -1578,6 +1609,8 @@ class AgyDockService:
         msg_dim = p.get("messageDimension") if p.get("messageDimension") in ("model", "source") else "model"
 
         files, titles, parents, origins, devices, actual_sel = self._merge_device_data(selected_device_id)
+        if not has_explicit_device and selected_device_id is not None and actual_sel is None and self._has_completed_initial_scan:
+            self.update_prefs({"selectedDeviceId": None}, notify=False)
         stats = self._aggregate_stats(files, titles, parents, origins, range_key)
         overview, heatmap_weeks, weekly_bars, cum_points = self._build_overview_bundle(files, titles, parents)
         analysis = self._build_analysis_snapshot(files, titles, parents, origins, analysis_window, analysis_offset, analysis_dim)
@@ -1632,7 +1665,7 @@ class AgyDockService:
             "toolActivityChart": tool_chart,
             "messageActivityChart": msg_chart,
             "summaryText": summary_text,
-            "capsuleMetrics": self.get_capsule_metrics_map(),
+            "capsuleMetrics": self.get_capsule_metrics_map(selected_device_id=actual_sel),
         }
 
     # MARK: 云同步
@@ -1698,11 +1731,10 @@ class AgyDockService:
         if "syncTodos" in patch and prev_sync_todos and not cur["syncTodos"] and "enabled" not in patch and "remote" not in patch:
             should_trigger = False
 
+        self._reload_remote_device_snapshots_only()
+        self._notify_ui_changed()
         if should_trigger:
             self.trigger_sync_async(force=True)
-        else:
-            self._reload_remote_device_snapshots_only()
-            self._notify_ui_changed()
         return self.get_sync_status()
 
     def sync_if_needed(self, min_interval: float = AUTO_SYNC_INTERVAL) -> bool:
@@ -1855,30 +1887,42 @@ class AgyDockService:
         else:
             subprocess.Popen(["xdg-open", str(d)])
 
-    def get_capsule_metrics_map(self) -> dict[str, str]:
+    def get_capsule_metrics_map(self, selected_device_id: Any = _UNSET) -> dict[str, str]:
         if not self._has_completed_initial_scan:
             self.ensure_initial_token_scan(force_full=False)
-        files, titles, parents, origins, _, _ = self._merge_device_data(None)
+        req_sel = (
+            _normalize_device_id(self.get_prefs().get("selectedDeviceId"))
+            if selected_device_id is _UNSET
+            else _normalize_device_id(selected_device_id)
+        )
+        files, titles, parents, origins, devices, actual_sel = self._merge_device_data(req_sel)
         stats_today = self._aggregate_stats(files, titles, parents, origins, "today")
         stats_all = self._aggregate_stats(files, titles, parents, origins, "all")
+        with self._data_lock:
+            device_name = str(self._sync_config.get("deviceName") or agy_sync.default_device_name())
+        scope_label = self._resolve_scope_label(devices, actual_sel, device_name)
         if not self._has_completed_initial_scan and stats_all["totals"]["calls"] == 0:
-            return {"todayTotal": "—", "allTotal": "—", "todayNet": "—"}
+            return {"todayTotal": "—", "allTotal": "—", "todayNet": "—", "scopeLabel": scope_label}
         return {
             "todayTotal": format_cn_compact(stats_today["totals"]["totalTokens"]),
             "allTotal": format_cn_compact(stats_all["totals"]["totalTokens"]),
             "todayNet": format_cn_compact(stats_today["totals"]["netTokens"]),
+            "scopeLabel": scope_label,
         }
 
     def get_capsule_summary_payload(self, is_main_visible: bool = True) -> dict[str, Any]:
         if not self._has_completed_initial_scan:
             self.ensure_initial_token_scan(force_full=False)
 
-        files, titles, parents, origins, devices, _ = self._merge_device_data(None)
+        prefs = self.get_prefs()
+        req_sel = _normalize_device_id(prefs.get("selectedDeviceId"))
+        files, titles, parents, origins, devices, actual_sel = self._merge_device_data(req_sel)
+        if req_sel is not None and actual_sel is None and self._has_completed_initial_scan:
+            prefs = self.update_prefs({"selectedDeviceId": None}, notify=False)
         stats_today = self._aggregate_stats(files, titles, parents, origins, "today")
         stats_7d = self._aggregate_stats(files, titles, parents, origins, "last7Days")
         stats_all = self._aggregate_stats(files, titles, parents, origins, "all")
 
-        prefs = self.get_prefs()
         metric = prefs.get("capsuleMetric") or "todayTotal"
         if not self._has_completed_initial_scan and stats_all["totals"]["calls"] == 0:
             capsule_text = "—"
@@ -1889,9 +1933,9 @@ class AgyDockService:
         else:
             capsule_text = format_cn_compact(stats_today["totals"]["totalTokens"])
 
-        cfg = agy_sync.load_or_create_sync_config()
-        device_name = str(cfg.get("deviceName") or agy_sync.default_device_name())
-        scope_label = f"全部 {len(devices)} 台设备" if len(devices) > 1 else device_name
+        with self._data_lock:
+            device_name = str(self._sync_config.get("deviceName") or agy_sync.default_device_name())
+        scope_label = self._resolve_scope_label(devices, actual_sel, device_name)
 
         todos_payload = self.get_todos_payload()
         flat_open: list[dict[str, Any]] = []
@@ -1921,6 +1965,7 @@ class AgyDockService:
         return {
             "version": APP_VERSION,
             "scopeLabel": scope_label,
+            "selectedDeviceId": actual_sel,
             "deviceCount": len(devices),
             "deviceName": device_name,
             "capsuleValueText": capsule_text,
@@ -2147,7 +2192,7 @@ class _AgyDockRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/token/refresh":
                 force_full = bool(body.get("forceFull"))
                 if force_full or body.get("immediate"):
-                    self.service.refresh_tokens(force_full=force_full)
+                    self.service.refresh_tokens(force_full=force_full, notify=True)
                 else:
                     self.service.ensure_initial_token_scan(force_full=False)
                 if body.get("withSync"):
@@ -2212,7 +2257,13 @@ class _AgyDockRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/window/show":
                 cb = self.window_actions.get("show")
                 if cb:
-                    cb(section=body.get("section"), open_settings_tab=body.get("openSettingsTab"))
+                    cb(
+                        section=body.get("section"),
+                        open_settings_tab=body.get("openSettingsTab"),
+                        sub_tab=body.get("subTab"),
+                        token_range=body.get("range"),
+                        project=body.get("project"),
+                    )
                 self._send_json(HTTPStatus.OK, {"ok": True})
                 return
             if path == "/api/window/toggle-main":
@@ -2220,7 +2271,13 @@ class _AgyDockRequestHandler(BaseHTTPRequestHandler):
                 cb = self.window_actions.get("show" if show else "minimize")
                 if cb:
                     if show:
-                        cb(section=body.get("section"), open_settings_tab=body.get("openSettingsTab"))
+                        cb(
+                            section=body.get("section"),
+                            open_settings_tab=body.get("openSettingsTab"),
+                            sub_tab=body.get("subTab"),
+                            token_range=body.get("range"),
+                            project=body.get("project"),
+                        )
                     else:
                         cb()
                 self._send_json(HTTPStatus.OK, {"ok": True, "visible": show})

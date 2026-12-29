@@ -614,6 +614,135 @@ private func runV2Verification() -> Int32 {
     let hFit = hoverHosting.fittingSize
     assert(hFit.width >= 380 && hFit.height >= 260, "HoverControlPanelView fittingSize invalid: \(hFit)")
 
+    // 6. 多设备口径切换与无效设备回退回归断言（不污染用户真实 UserDefaults）
+    let prevSavedDev = UserDefaults.standard.object(forKey: TokenStore.selectedDeviceIdKey)
+    defer {
+        if let prev = prevSavedDev {
+            UserDefaults.standard.set(prev, forKey: TokenStore.selectedDeviceIdKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: TokenStore.selectedDeviceIdKey)
+        }
+    }
+
+    let todayFormatter = DateFormatter()
+    todayFormatter.calendar = Calendar(identifier: .gregorian)
+    todayFormatter.locale = Locale(identifier: "en_US_POSIX")
+    todayFormatter.dateFormat = "yyyy-MM-dd"
+    let todayKey = todayFormatter.string(from: Date())
+
+    let localEntry = CachedTranscriptEntry(
+        mtime: 1000,
+        fileSize: 100,
+        byDay: [
+            todayKey: DayTokenBucket(
+                totals: TokenTotals(calls: 1, inputTokens: 800, cacheReadTokens: 0, outputTokens: 200),
+                byModel: ["gemini-test": TokenTotals(calls: 1, inputTokens: 800, cacheReadTokens: 0, outputTokens: 200)]
+            )
+        ]
+    )
+    let remoteEntry = CachedTranscriptEntry(
+        mtime: 1000,
+        fileSize: 200,
+        byDay: [
+            todayKey: DayTokenBucket(
+                totals: TokenTotals(calls: 2, inputTokens: 4000, cacheReadTokens: 0, outputTokens: 1000),
+                byModel: ["gemini-test": TokenTotals(calls: 2, inputTokens: 4000, cacheReadTokens: 0, outputTokens: 1000)]
+            )
+        ]
+    )
+    let simCfg = SyncConfig(
+        enabled: true,
+        syncTodos: true,
+        remote: "gdrive:AgyDockSync",
+        deviceId: "mac-a",
+        deviceName: "Mac测试机"
+    )
+    let simRemote = DeviceTokenSnapshot(
+        version: 1,
+        deviceId: "win-b",
+        deviceName: "Win测试机",
+        platform: "Windows",
+        updatedAt: Date().ISO8601Format(),
+        files: ["conv-r1": remoteEntry],
+        titles: ["conv-r1": "Remote Conv"],
+        parents: [:]
+    )
+
+    let mergedAll = TokenStore.mergeDeviceData(
+        localFiles: ["conv-l1": localEntry],
+        localTitles: ["conv-l1": "Local Conv"],
+        localParents: [:],
+        remoteSnapshots: [simRemote],
+        selfConfig: simCfg,
+        selectedDeviceId: nil,
+        localUpdatedAt: Date()
+    )
+    let previewAll = TokenStore.buildPreviewBundle(
+        files: mergedAll.files,
+        titles: mergedAll.titles,
+        parents: mergedAll.parents,
+        origins: mergedAll.originByRoot,
+        devices: mergedAll.devices,
+        selectedDeviceId: nil,
+        selfDeviceName: simCfg.deviceName,
+        updatedAt: Date()
+    )
+    assert(previewAll.scopeLabel == "全部 2 台设备", "Unexpected all scopeLabel: \(previewAll.scopeLabel)")
+    assert(previewAll.today.totals.totalTokens == 6000 && previewAll.all.totals.totalTokens == 6000, "All-device totals mismatch")
+
+    let mergedRemote = TokenStore.mergeDeviceData(
+        localFiles: ["conv-l1": localEntry],
+        localTitles: ["conv-l1": "Local Conv"],
+        localParents: [:],
+        remoteSnapshots: [simRemote],
+        selfConfig: simCfg,
+        selectedDeviceId: "win-b",
+        localUpdatedAt: Date()
+    )
+    let previewRemote = TokenStore.buildPreviewBundle(
+        files: mergedRemote.files,
+        titles: mergedRemote.titles,
+        parents: mergedRemote.parents,
+        origins: mergedRemote.originByRoot,
+        devices: mergedRemote.devices,
+        selectedDeviceId: "win-b",
+        selfDeviceName: simCfg.deviceName,
+        updatedAt: Date()
+    )
+    assert(previewRemote.scopeLabel == "Win测试机", "Unexpected remote scopeLabel: \(previewRemote.scopeLabel)")
+    assert(previewRemote.today.totals.totalTokens == 5000 && previewRemote.all.totals.totalTokens == 5000, "Remote-device totals mismatch")
+
+    let mergedLocal = TokenStore.mergeDeviceData(
+        localFiles: ["conv-l1": localEntry],
+        localTitles: ["conv-l1": "Local Conv"],
+        localParents: [:],
+        remoteSnapshots: [simRemote],
+        selfConfig: simCfg,
+        selectedDeviceId: "mac-a",
+        localUpdatedAt: Date()
+    )
+    let previewLocal = TokenStore.buildPreviewBundle(
+        files: mergedLocal.files,
+        titles: mergedLocal.titles,
+        parents: mergedLocal.parents,
+        origins: mergedLocal.originByRoot,
+        devices: mergedLocal.devices,
+        selectedDeviceId: "mac-a",
+        selfDeviceName: simCfg.deviceName,
+        updatedAt: Date()
+    )
+    assert(previewLocal.scopeLabel == "Mac测试机", "Unexpected local scopeLabel: \(previewLocal.scopeLabel)")
+    assert(previewLocal.today.totals.totalTokens == 1000 && previewLocal.all.totals.totalTokens == 1000, "Local-device totals mismatch")
+
+    // 无效设备 ID 回退不能清空本地数据（回归重入覆写 bug）
+    let fallbackStore = TokenStore()
+    _ = fallbackStore.exportLocalDeviceSnapshot(config: SyncConfigStore.loadOrCreate())
+    let baselineAllCalls = fallbackStore.globalPreview.all.totals.calls
+    fallbackStore.selectedDeviceId = "ghost-nonexistent-device"
+    fallbackStore.reloadRemoteDeviceSnapshots()
+    assert(fallbackStore.selectedDeviceId == nil, "Invalid selectedDeviceId should fall back to nil")
+    assert(fallbackStore.globalPreview.all.totals.calls == baselineAllCalls, "Fallback wiped token counts: \(fallbackStore.globalPreview.all.totals.calls) vs \(baselineAllCalls)")
+
     print("V2_VERIFICATION_PASSED version=\(AppMetadata.version)")
     return 0
 }

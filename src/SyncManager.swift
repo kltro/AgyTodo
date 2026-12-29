@@ -407,10 +407,9 @@ final class SyncManager: ObservableObject {
         }
         SyncConfigStore.save(config)
         boundTodoStore?.currentDeviceId = config.deviceId
+        boundTokenStore?.reloadRemoteDeviceSnapshots()
         if config.enabled && triggerSyncIfEnabled {
             syncNow(force: true)
-        } else {
-            boundTokenStore?.reloadRemoteDeviceSnapshots()
         }
     }
 

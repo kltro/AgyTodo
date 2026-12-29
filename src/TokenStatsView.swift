@@ -46,6 +46,11 @@ struct TokenStatsView: View {
         .onChange(of: tokenStore.selectedRange) { _, _ in
             showAllStatsDays = false
         }
+        .onChange(of: tokenStore.selectedDeviceId) { _, _ in
+            showAllStatsDays = false
+            expandedStatsDay = nil
+            expandedStatsModel = nil
+        }
     }
 
     private var statsKpiGrid: some View {
@@ -81,7 +86,7 @@ struct TokenStatsView: View {
                 value: TokenFormat.exactInt(t.calls),
                 subtitle: callSub,
                 accent: Color(red: 0.95, green: 0.60, blue: 0.29),
-                tooltip: "共调用 \(TokenFormat.exactInt(t.calls)) 次（本地共 \(tokenStore.snapshot.totalConversationCount) 个会话）"
+                tooltip: "共调用 \(TokenFormat.exactInt(t.calls)) 次（当前范围共 \(tokenStore.snapshot.totalConversationCount) 个会话）"
             )
         }
     }

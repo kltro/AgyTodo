@@ -25,6 +25,12 @@ struct TokenAnalysisView: View {
             toolActivityCard
             messageActivityCard
         }
+        .onChange(of: tokenStore.selectedDeviceId) { _, _ in
+            selectedAnalysisDayKey = nil
+            expandedConvID = nil
+            selectedToolDayKey = nil
+            selectedMsgDayKey = nil
+        }
     }
 
     // MARK: - 用量历史记录
@@ -38,7 +44,7 @@ struct TokenAnalysisView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("用量历史记录")
                     .dockFont(13.5, weight: .semibold)
-                Text("查看本地 Antigravity 的 Token 用量与构成")
+                Text(tokenStore.analysisSubtitleText)
                     .dockFont(10.5)
                     .foregroundStyle(.secondary)
             }
