@@ -23,8 +23,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let store = TodoStore()
     private let tokenStore = TokenStore()
     private let syncManager = SyncManager()
+    private let appController = DockAppController()
+
     private var window: DockWindow?
-    private var statusItem: NSStatusItem?
+    private var statusBarController: StatusBarController?
     private var isWindowFocused = false
     private var isHovering = false
     private var isWindowReady = false
@@ -49,12 +51,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        applyActivationPolicy(showDockIcon: appController.showDockIcon)
+        setupMainMenu()
+
         syncManager.bind(todoStore: store, tokenStore: tokenStore)
-        setupStatusItem()
         setupWindow()
-        store.onCountChanged = { [weak self] count in
-            self?.updateStatusItemTitle(count: count)
+        setupStatusBarController()
+
+        store.onCountChanged = { [weak self] _ in
+            self?.statusBarController?.refreshAppearance()
         }
         store.onWindowModeChanged = { [weak self] mode in
             self?.applyWindowMode(mode)
@@ -65,12 +70,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         store.onLocalTodoMutated = { [weak self] in
             self?.syncManager.markLocalTodoMutated()
         }
-        updateStatusItemTitle(count: store.openCount)
+        tokenStore.onGlobalPreviewChanged = { [weak self] _ in
+            self?.statusBarController?.refreshAppearance()
+        }
+        syncManager.onSyncStateChanged = { [weak self] in
+            self?.statusBarController?.refreshAppearance()
+        }
+
+        appController.onSetMainWindowVisible = { [weak self] visible, section, settingsTab in
+            guard let self else { return }
+            if let section {
+                self.store.activeSection = section
+                if section == .token {
+                    self.tokenStore.refreshIfNeeded()
+                }
+                self.syncManager.syncIfNeeded()
+            }
+            if visible {
+                self.showWindow(activateApp: true)
+                if let settingsTab {
+                    self.appController.requestOpenSettings(tab: settingsTab)
+                }
+            } else {
+                self.minimizeToStatusBar()
+            }
+        }
+        appController.onShowDockIconChanged = { [weak self] show in
+            self?.applyActivationPolicy(showDockIcon: show)
+        }
+        appController.onCapsuleConfigChanged = { [weak self] in
+            self?.statusBarController?.refreshAppearance()
+        }
+        appController.onQuitRequested = {
+            NSApp.terminate(nil)
+        }
+
         showWindow(activateApp: store.windowMode != .desktop)
         isWindowReady = true
+
+        // 启动时静默刷新一次 Token 汇总，保证最小化胶囊与悬停面板开箱即有最新数值
+        tokenStore.refreshIfNeeded()
         if syncManager.config.enabled {
             syncManager.syncIfNeeded(minInterval: 0)
         }
+        statusBarController?.refreshAppearance()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -78,48 +121,110 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return true
     }
 
-    private func setupStatusItem() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let button = item.button {
-            button.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: "AgyDock")
-            button.imagePosition = .imageLeading
-            button.target = self
-            button.action = #selector(statusBarClicked(_:))
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+    private func applyActivationPolicy(showDockIcon: Bool) {
+        let target: NSApplication.ActivationPolicy = showDockIcon ? .regular : .accessory
+        if NSApp.activationPolicy() != target {
+            NSApp.setActivationPolicy(target)
         }
-        statusItem = item
-    }
-
-    private func updateStatusItemTitle(count: Int) {
-        DispatchQueue.main.async { [weak self] in
-            self?.statusItem?.button?.title = " \(count)"
+        if showDockIcon {
+            NSApp.activate(ignoringOtherApps: true)
         }
     }
 
-    @objc private func statusBarClicked(_ sender: NSStatusBarButton) {
-        guard let event = NSApp.currentEvent else {
-            toggleWindow()
-            return
-        }
-        if event.type == .rightMouseUp {
-            showStatusMenu()
-        } else {
-            toggleWindow()
-        }
+    private func setupMainMenu() {
+        let mainMenu = NSMenu()
+
+        // 1. 应用菜单
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu(title: "AgyDock")
+        appMenu.addItem(NSMenuItem(title: "关于 AgyDock", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: ""))
+        appMenu.addItem(.separator())
+        let prefsItem = NSMenuItem(title: "设置…", action: #selector(menuOpenSettings), keyEquivalent: ",")
+        prefsItem.target = self
+        appMenu.addItem(prefsItem)
+        appMenu.addItem(.separator())
+        appMenu.addItem(NSMenuItem(title: "隐藏 AgyDock", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
+        let hideOthersItem = NSMenuItem(title: "隐藏其他", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthersItem.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(hideOthersItem)
+        appMenu.addItem(NSMenuItem(title: "全部显示", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: ""))
+        appMenu.addItem(.separator())
+        appMenu.addItem(NSMenuItem(title: "退出 AgyDock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
+
+        // 2. 编辑菜单（保障输入框粘贴、全选、撤销等原生快捷键可用）
+        let editMenuItem = NSMenuItem()
+        let editMenu = NSMenu(title: "编辑")
+        editMenu.addItem(NSMenuItem(title: "撤销", action: Selector(("undo:")), keyEquivalent: "z"))
+        editMenu.addItem(NSMenuItem(title: "重做", action: Selector(("redo:")), keyEquivalent: "Z"))
+        editMenu.addItem(.separator())
+        editMenu.addItem(NSMenuItem(title: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        editMenu.addItem(NSMenuItem(title: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        editMenu.addItem(NSMenuItem(title: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        editMenu.addItem(NSMenuItem(title: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        editMenuItem.submenu = editMenu
+        mainMenu.addItem(editMenuItem)
+
+        // 3. 窗口菜单
+        let windowMenuItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "窗口")
+        let todoNav = NSMenuItem(title: "切换到：待办", action: #selector(menuSelectSection(_:)), keyEquivalent: "1")
+        todoNav.target = self
+        todoNav.representedObject = DockSection.todo.rawValue
+        windowMenu.addItem(todoNav)
+
+        let tokenNav = NSMenuItem(title: "切换到：Token 统计", action: #selector(menuSelectSection(_:)), keyEquivalent: "2")
+        tokenNav.target = self
+        tokenNav.representedObject = DockSection.token.rawValue
+        windowMenu.addItem(tokenNav)
+
+        windowMenu.addItem(.separator())
+        let minItem = NSMenuItem(title: "收起到通知栏胶囊", action: #selector(menuMinimizeWindow), keyEquivalent: "m")
+        minItem.target = self
+        windowMenu.addItem(minItem)
+
+        let toggleItem = NSMenuItem(title: "显示 / 隐藏浮窗", action: #selector(menuToggleWindow), keyEquivalent: "\\")
+        toggleItem.target = self
+        windowMenu.addItem(toggleItem)
+        windowMenuItem.submenu = windowMenu
+        mainMenu.addItem(windowMenuItem)
+
+        NSApp.mainMenu = mainMenu
     }
 
-    private func showStatusMenu() {
+    private func setupStatusBarController() {
+        let controller = StatusBarController(
+            todoStore: store,
+            tokenStore: tokenStore,
+            syncManager: syncManager,
+            appController: appController
+        )
+        controller.onToggleMainWindow = { [weak self] in
+            self?.toggleWindow()
+        }
+        controller.onBuildContextMenu = { [weak self] in
+            self?.buildStatusMenu() ?? NSMenu()
+        }
+        statusBarController = controller
+    }
+
+    private func buildStatusMenu() -> NSMenu {
         let menu = NSMenu()
-        let toggleTitle = (window?.isVisible == true) ? "隐藏 AgyDock 浮窗" : "显示 AgyDock 浮窗"
-        menu.addItem(NSMenuItem(title: toggleTitle, action: #selector(menuToggleWindow), keyEquivalent: ""))
+        let toggleTitle = appController.isMainWindowVisible ? "收起到通知栏胶囊" : "显示 AgyDock 浮窗"
+        let toggleItem = NSMenuItem(title: toggleTitle, action: #selector(menuToggleWindow), keyEquivalent: "")
+        toggleItem.target = self
+        menu.addItem(toggleItem)
         menu.addItem(.separator())
 
         let todoItem = NSMenuItem(title: "切换到：待办", action: #selector(menuSelectSection(_:)), keyEquivalent: "")
+        todoItem.target = self
         todoItem.representedObject = DockSection.todo.rawValue
         todoItem.state = (store.activeSection == .todo) ? .on : .off
         menu.addItem(todoItem)
 
         let tokenItem = NSMenuItem(title: "切换到：Token 统计", action: #selector(menuSelectSection(_:)), keyEquivalent: "")
+        tokenItem.target = self
         tokenItem.representedObject = DockSection.token.rawValue
         tokenItem.state = (store.activeSection == .token) ? .on : .off
         menu.addItem(tokenItem)
@@ -128,6 +233,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         for mode in WindowMode.allCases {
             let item = NSMenuItem(title: "窗口模式：\(mode.title)", action: #selector(menuSelectMode(_:)), keyEquivalent: "")
+            item.target = self
             item.representedObject = mode.rawValue
             item.state = (mode == store.windowMode) ? .on : .off
             menu.addItem(item)
@@ -136,19 +242,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(.separator())
         let syncTitle = syncManager.isSyncing ? "正在云同步…" : "立即云同步 (Google Drive)"
         let syncItem = NSMenuItem(title: syncTitle, action: #selector(menuSyncNow), keyEquivalent: "")
+        syncItem.target = self
         syncItem.isEnabled = !syncManager.isSyncing
         menu.addItem(syncItem)
+
         let remoteTodoItem = NSMenuItem(title: "待办页显示其他设备待办", action: #selector(menuToggleShowRemoteTodos), keyEquivalent: "")
+        remoteTodoItem.target = self
         remoteTodoItem.state = store.showRemoteTodos ? .on : .off
         menu.addItem(remoteTodoItem)
-        menu.addItem(NSMenuItem(title: "重置外观设置（透明度 / 字号 / 字体）", action: #selector(menuResetOpacity), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "打开数据目录 (~/.gemini/todo)", action: #selector(menuOpenDataDir), keyEquivalent: ""))
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "退出 AgyDock", action: #selector(menuQuit), keyEquivalent: "q"))
 
-        statusItem?.menu = menu
-        statusItem?.button?.performClick(nil)
-        statusItem?.menu = nil
+        let settingsItem = NSMenuItem(title: "应用设置…", action: #selector(menuOpenSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
+        let dirItem = NSMenuItem(title: "打开数据目录 (~/.gemini/todo)", action: #selector(menuOpenDataDir), keyEquivalent: "")
+        dirItem.target = self
+        menu.addItem(dirItem)
+
+        menu.addItem(.separator())
+        let quitItem = NSMenuItem(title: "退出 AgyDock", action: #selector(menuQuit), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+        return menu
+    }
+
+    @objc private func menuOpenSettings() {
+        showWindow(activateApp: true)
+        appController.requestOpenSettings(tab: "general")
+    }
+
+    @objc private func menuMinimizeWindow() {
+        minimizeToStatusBar()
     }
 
     @objc private func menuToggleWindow() {
@@ -179,10 +303,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
               let mode = WindowMode(rawValue: raw) else { return }
         store.windowMode = mode
         showWindow(activateApp: mode != .desktop)
-    }
-
-    @objc private func menuResetOpacity() {
-        store.resetAppearanceDefaults()
     }
 
     @objc private func menuOpenDataDir() {
@@ -218,8 +338,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             store: store,
             tokenStore: tokenStore,
             syncManager: syncManager,
+            appController: appController,
             onMinimize: { [weak self] in
-                self?.window?.orderOut(nil)
+                self?.minimizeToStatusBar()
             },
             onHoverChanged: { [weak self] hovering in
                 self?.isHovering = hovering
@@ -313,10 +434,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updateWindowOpacity(animated: true)
     }
 
+    private func minimizeToStatusBar() {
+        window?.orderOut(nil)
+        appController.isMainWindowVisible = false
+        statusBarController?.refreshAppearance()
+    }
+
     private func toggleWindow() {
         guard let win = window else { return }
         if win.isVisible {
-            win.orderOut(nil)
+            minimizeToStatusBar()
         } else {
             showWindow(activateApp: true)
         }
@@ -330,6 +457,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else {
             win.orderFrontRegardless()
         }
+        appController.isMainWindowVisible = true
+        statusBarController?.refreshAppearance()
         if store.activeSection == .token {
             tokenStore.refreshIfNeeded()
         }
@@ -362,6 +491,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        statusBarController?.tearDown()
         if store.windowMode != .desktop {
             saveFrame()
         }
@@ -373,12 +503,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 }
 
+@MainActor
+private func runV2Verification() -> Int32 {
+    let statusRect = NSRect(x: 1100, y: 876, width: 88, height: 24)
+    let panelRect = NSRect(x: 974, y: 500, width: 340, height: 376)
+
+    // 1. HoverGeometry 安全区（状态栏、面板、桥接走廊、外部点）
+    assert(HoverGeometry.isPointInsideSafeZone(point: NSPoint(x: 1144, y: 888), statusRect: statusRect, panelRect: panelRect), "Point inside statusRect must be safe")
+    assert(HoverGeometry.isPointInsideSafeZone(point: NSPoint(x: 1144, y: 873), statusRect: statusRect, panelRect: panelRect), "Point inside bridge corridor must be safe")
+    assert(HoverGeometry.isPointInsideSafeZone(point: NSPoint(x: 1020, y: 650), statusRect: statusRect, panelRect: panelRect), "Point inside panelRect must be safe")
+    assert(!HoverGeometry.isPointInsideSafeZone(point: NSPoint(x: 900, y: 888), statusRect: statusRect, panelRect: panelRect), "Point far left of statusRect must leave safe zone")
+    assert(!HoverGeometry.isPointInsideSafeZone(point: NSPoint(x: 1144, y: 400), statusRect: statusRect, panelRect: panelRect), "Point below panelRect must leave safe zone")
+
+    // 2. 模板小图标尺寸
+    let glyph = BrandIcon.menuBarTemplateImage(pointSize: 14)
+    assert(glyph.isTemplate && glyph.size.width == 14 && glyph.size.height == 14, "Menu bar template icon invalid")
+
+    // 3. DockAppController 胶囊显示状态逻辑
+    let ctrl = DockAppController()
+    ctrl.capsuleDisplayMode = .minimizedOnly
+    ctrl.isMainWindowVisible = true
+    assert(!ctrl.shouldShowCapsuleInStatusBar, "minimizedOnly + visible main window should hide capsule")
+    ctrl.isMainWindowVisible = false
+    assert(ctrl.shouldShowCapsuleInStatusBar, "minimizedOnly + hidden main window should show capsule")
+    ctrl.capsuleDisplayMode = .always
+    ctrl.isMainWindowVisible = true
+    assert(ctrl.shouldShowCapsuleInStatusBar, "always mode should show capsule even when visible")
+    ctrl.capsuleDisplayMode = .hidden
+    ctrl.isMainWindowVisible = false
+    assert(!ctrl.shouldShowCapsuleInStatusBar, "hidden mode should never show capsule")
+
+    print("V2_VERIFICATION_PASSED version=\(AppMetadata.version)")
+    return 0
+}
+
 @main
 enum AgyDockEntry {
     static func main() {
         if CommandLine.arguments.contains("--verify-tokens") {
             TokenStore.runVerificationDump()
             return
+        }
+        if CommandLine.arguments.contains("--verify-v2") {
+            exit(runV2Verification())
         }
         AppDelegate.migrateLegacyDefaultsIfNeeded()
         let app = NSApplication.shared

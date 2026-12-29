@@ -49,6 +49,9 @@
     todos: null,
     token: null,
     sync: null,
+    launchAtLogin: { supported: false, enabled: false },
+    capsuleMetrics: null,
+    version: "2.0.0",
     editingTodo: null,
     pendingDeleteTodo: null,
     lastTokenFetchMs: 0,
@@ -225,6 +228,7 @@
     renderTodos();
     renderToken();
     renderSyncSettings();
+    renderCapsuleAndGeneralSettings();
   }
 
   function renderHeader() {
@@ -1014,12 +1018,55 @@
     }
   }
 
+  function renderCapsuleAndGeneralSettings() {
+    const p = state.prefs || {};
+    document.getElementById("chkMiniCapsule").checked = p.showMiniCapsuleOnMinimize !== false;
+    document.getElementById("chkCapsuleShowTodoCount").checked = Boolean(p.capsuleShowTodoCount);
+    document.getElementById("chkHoverPanelShowTodos").checked = p.hoverPanelShowTodos !== false;
+
+    const metric = p.capsuleMetric || "todayTotal";
+    document.querySelectorAll("#capsuleMetricGroup [data-cap-metric]").forEach((el) => {
+      el.classList.toggle("active", el.getAttribute("data-cap-metric") === metric);
+    });
+    const metrics = state.capsuleMetrics || state.token?.capsuleMetrics || {};
+    const metricPreview = metrics[metric] || "—";
+    document.getElementById("capsuleMetricValLabel").textContent = metricPreview;
+    document.getElementById("capsuleTodoCountHint").textContent = `开启后在总 Token 右侧附带「· ${state.todos?.openCount ?? 0}」`;
+
+    const launch = state.launchAtLogin || {};
+    const chkLaunch = document.getElementById("chkWinLaunchAtLogin");
+    chkLaunch.checked = Boolean(launch.enabled);
+    chkLaunch.disabled = launch.supported === false;
+    document.getElementById("launchAtLoginHint").textContent = launch.error
+      ? `设置失败：${launch.error}`
+      : (launch.supported === false
+        ? "仅 Windows 环境支持注册表开机自启（当前为预览模式）"
+        : "登录 Windows 后自动启动并常驻系统托盘");
+
+    document.getElementById("appVersionBadge").textContent = `v${state.version || "2.0.0"}`;
+    const devName = state.sync?.config?.deviceName || "Windows";
+    document.getElementById("generalDeviceName").textContent = `当前设备：${devName}`;
+  }
+
+  function switchSettingsTab(tab) {
+    const valid = ["appearance", "capsule", "sync", "general"].includes(tab) ? tab : "appearance";
+    document.querySelectorAll("[data-stab]").forEach((x) => {
+      x.classList.toggle("active", x.getAttribute("data-stab") === valid);
+    });
+    document.getElementById("settingsAppearancePane").classList.toggle("hidden", valid !== "appearance");
+    document.getElementById("settingsCapsulePane").classList.toggle("hidden", valid !== "capsule");
+    document.getElementById("settingsSyncPane").classList.toggle("hidden", valid !== "sync");
+    document.getElementById("settingsGeneralPane").classList.toggle("hidden", valid !== "general");
+  }
+
   // MARK: 业务动作
   async function refreshTokenView(force = false) {
     state.token = await apiGet(`/api/token?${tokenQueryString()}`);
+    if (state.token?.capsuleMetrics) state.capsuleMetrics = state.token.capsuleMetrics;
     state.lastTokenFetchMs = Date.now();
     renderToken();
     renderSyncSettings();
+    renderCapsuleAndGeneralSettings();
     if (force) {
       state.sync = await apiGet("/api/sync/status");
       renderSyncSettings();
@@ -1153,8 +1200,10 @@
           deviceId: state.selectedDeviceId || "",
         },
       });
+      if (state.token?.capsuleMetrics) state.capsuleMetrics = state.token.capsuleMetrics;
       state.lastTokenFetchMs = Date.now();
       renderToken();
+      renderCapsuleAndGeneralSettings();
     });
 
     document.getElementById("btnFooterCloudSync").addEventListener("click", async () => {
@@ -1238,6 +1287,7 @@
       if (willOpen) {
         pop.classList.remove("hidden");
         document.getElementById("btnSettings").classList.add("active");
+        renderCapsuleAndGeneralSettings();
         state.sync = await apiPost("/api/sync/refresh-env");
         renderSyncSettings();
       }
@@ -1246,15 +1296,50 @@
     document.getElementById("projectPickerPopover").addEventListener("click", (e) => e.stopPropagation());
     document.getElementById("deviceMenuPopover").addEventListener("click", (e) => e.stopPropagation());
     document.addEventListener("click", () => closeAllPopovers());
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeAllPopovers();
+    });
 
     document.querySelectorAll("[data-stab]").forEach((b) => {
       b.addEventListener("click", () => {
-        const tab = b.getAttribute("data-stab");
-        document.querySelectorAll("[data-stab]").forEach((x) => x.classList.toggle("active", x === b));
-        document.getElementById("settingsAppearancePane").classList.toggle("hidden", tab !== "appearance");
-        document.getElementById("settingsSyncPane").classList.toggle("hidden", tab !== "sync");
+        switchSettingsTab(b.getAttribute("data-stab"));
       });
     });
+
+    // 胶囊设置事件
+    document.getElementById("chkMiniCapsule").addEventListener("change", async (e) => {
+      state.prefs = await apiPost("/api/prefs", { showMiniCapsuleOnMinimize: e.target.checked });
+      renderCapsuleAndGeneralSettings();
+    });
+    document.querySelectorAll("#capsuleMetricGroup [data-cap-metric]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        state.prefs = await apiPost("/api/prefs", { capsuleMetric: b.getAttribute("data-cap-metric") });
+        renderCapsuleAndGeneralSettings();
+      });
+    });
+    document.getElementById("chkCapsuleShowTodoCount").addEventListener("change", async (e) => {
+      state.prefs = await apiPost("/api/prefs", { capsuleShowTodoCount: e.target.checked });
+      renderCapsuleAndGeneralSettings();
+    });
+    document.getElementById("chkHoverPanelShowTodos").addEventListener("change", async (e) => {
+      state.prefs = await apiPost("/api/prefs", { hoverPanelShowTodos: e.target.checked });
+      renderCapsuleAndGeneralSettings();
+    });
+    document.getElementById("btnResetCapsule").addEventListener("click", async () => {
+      state.prefs = await apiPost("/api/prefs", { resetCapsule: true });
+      renderCapsuleAndGeneralSettings();
+    });
+
+    // 通用设置事件
+    document.getElementById("chkWinLaunchAtLogin").addEventListener("change", async (e) => {
+      state.launchAtLogin = await apiPost("/api/system/launch-at-login", { enabled: e.target.checked });
+      renderCapsuleAndGeneralSettings();
+    });
+    document.getElementById("btnGeneralDataDir").addEventListener("click", () => apiPost("/api/window/open-data-dir"));
+    document.getElementById("btnGeneralGitHub").addEventListener("click", () => {
+      window.open("https://github.com/kltro/AgyTodo", "_blank", "noopener");
+    });
+    document.getElementById("btnGeneralQuit").addEventListener("click", () => apiPost("/api/window/quit"));
 
     // 外观设置事件
     document.querySelectorAll("[data-theme-choice]").forEach((b) => {
@@ -1474,7 +1559,7 @@
   }
 
   // 供 pywebview / 托盘主动通知前端立即拉取新状态
-  window.__AGYDOCK_RELOAD__ = async (switchSection) => {
+  window.__AGYDOCK_RELOAD__ = async (switchSection, openSettingsTab) => {
     if (switchSection === "todo" || switchSection === "token") {
       state.section = switchSection;
     }
@@ -1483,8 +1568,17 @@
     state.todos = data.todos;
     state.token = data.token;
     state.sync = data.sync;
+    state.launchAtLogin = data.launchAtLogin || state.launchAtLogin;
+    state.capsuleMetrics = data.capsuleMetrics || data.token?.capsuleMetrics || state.capsuleMetrics;
+    state.version = data.version || state.version;
     state.lastTokenFetchMs = Date.now();
     renderAll();
+    if (openSettingsTab) {
+      closeAllPopovers();
+      document.getElementById("settingsPopover").classList.remove("hidden");
+      document.getElementById("btnSettings").classList.add("active");
+      switchSettingsTab(openSettingsTab);
+    }
   };
 
   async function init() {
@@ -1494,6 +1588,9 @@
     state.todos = data.todos;
     state.token = data.token;
     state.sync = data.sync;
+    state.launchAtLogin = data.launchAtLogin || state.launchAtLogin;
+    state.capsuleMetrics = data.capsuleMetrics || data.token?.capsuleMetrics || state.capsuleMetrics;
+    state.version = data.version || state.version;
     state.lastTokenFetchMs = Date.now();
     renderAll();
     if (state.sync?.config?.enabled) {

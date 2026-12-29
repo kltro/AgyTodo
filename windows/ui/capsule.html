@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="agydock-token" content="__AGYDOCK_TOKEN__" />
+  <title>AgyDock Capsule</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent !important;
+      margin: 0;
+      padding: 0;
+    }
+    .capsule-shell {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px;
+    }
+    .mini-capsule {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 0 11px;
+      border-radius: 999px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-top-hi);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+      cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+    }
+    .mini-capsule:hover {
+      border-color: var(--accent-border);
+      background: var(--bg-card-hover);
+    }
+    .cap-icon {
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+    .cap-token {
+      font-size: 12.5px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+      white-space: nowrap;
+    }
+    .cap-todo {
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+    .cap-sync-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="capsule-shell pywebview-drag-region">
+    <div id="miniCapsule" class="mini-capsule pywebview-drag-region" title="悬停打开控制面板 · 点击展开主浮窗">
+      <img src="/brand-icon.png" alt="AgyDock" class="cap-icon" />
+      <span id="capVal" class="cap-token">—</span>
+      <span id="capTodo" class="cap-todo hidden"></span>
+      <span id="capSyncDot" class="cap-sync-dot hidden"></span>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const TOKEN = document.querySelector('meta[name="agydock-token"]')?.getAttribute("content") || "";
+
+      async function apiGet(path) {
+        const res = await fetch(path, { cache: "no-store" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        return data;
+      }
+
+      async function apiPost(path, body = {}) {
+        const res = await fetch(path, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-AgyDock-Token": TOKEN,
+          },
+          body: JSON.stringify(body),
+        });
+        return res.json();
+      }
+
+      function applyTheme(prefs) {
+        let theme = (prefs && prefs.theme) || "system";
+        if (theme === "system") {
+          theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        }
+        document.documentElement.setAttribute("data-theme", theme);
+      }
+
+      function renderSummary(data) {
+        applyTheme(data.prefs);
+        document.getElementById("capVal").textContent = data.capsuleValueText || "0";
+        const todoEl = document.getElementById("capTodo");
+        if (data.capsuleShowTodoCount) {
+          todoEl.textContent = `· ${data.openTodoCount ?? 0}`;
+          todoEl.classList.remove("hidden");
+        } else {
+          todoEl.classList.add("hidden");
+        }
+        document.getElementById("capSyncDot").classList.toggle("hidden", !data.sync?.isSyncing);
+      }
+
+      async function reload() {
+        try {
+          const data = await apiGet("/api/capsule-summary");
+          renderSummary(data);
+        } catch (_) {}
+      }
+
+      window.__AGYDOCK_CAPSULE_RELOAD__ = reload;
+
+      const cap = document.getElementById("miniCapsule");
+      let downPos = null;
+
+      cap.addEventListener("mouseenter", () => {
+        apiPost("/api/capsule/hover-panel", { action: "open", source: "capsule" });
+      });
+
+      cap.addEventListener("mousedown", (e) => {
+        downPos = { x: e.screenX, y: e.screenY };
+      });
+
+      cap.addEventListener("click", (e) => {
+        if (downPos) {
+          const dist = Math.hypot(e.screenX - downPos.x, e.screenY - downPos.y);
+          if (dist > 5) return;
+        }
+        apiPost("/api/window/show", {});
+      });
+
+      reload();
+    })();
+  </script>
+</body>
+</html>

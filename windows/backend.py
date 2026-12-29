@@ -56,10 +56,12 @@ def _load_agy_sync():
 
 agy_sync = _load_agy_sync()
 
+APP_VERSION = "2.0.0"
 PRIORITY_ORDER = {"urgent": 0, "high": 1, "medium": 2, "low": 3, "none": 4}
 FONT_CHOICE_ALLOWED = {"system", "rounded", "serif", "mono"}
 WINDOW_MODE_ALLOWED = {"normal", "floating", "desktop"}
 THEME_ALLOWED = {"system", "dark", "light"}
+CAPSULE_METRIC_ALLOWED = {"todayTotal", "allTotal", "todayNet"}
 
 
 def win_prefs_file() -> Path:
@@ -76,7 +78,12 @@ def default_prefs() -> dict[str, Any]:
         "fontChoice": "system",
         "showRemoteTodos": True,
         "showCompleted": False,
+        "capsuleMetric": "todayTotal",
+        "capsuleShowTodoCount": False,
+        "showMiniCapsuleOnMinimize": True,
+        "hoverPanelShowTodos": True,
         "bounds": None,
+        "capsuleBounds": None,
     }
 
 
@@ -109,8 +116,18 @@ def load_prefs() -> dict[str, Any]:
         prefs["showRemoteTodos"] = raw["showRemoteTodos"]
     if isinstance(raw.get("showCompleted"), bool):
         prefs["showCompleted"] = raw["showCompleted"]
+    if raw.get("capsuleMetric") in CAPSULE_METRIC_ALLOWED:
+        prefs["capsuleMetric"] = raw["capsuleMetric"]
+    if isinstance(raw.get("capsuleShowTodoCount"), bool):
+        prefs["capsuleShowTodoCount"] = raw["capsuleShowTodoCount"]
+    if isinstance(raw.get("showMiniCapsuleOnMinimize"), bool):
+        prefs["showMiniCapsuleOnMinimize"] = raw["showMiniCapsuleOnMinimize"]
+    if isinstance(raw.get("hoverPanelShowTodos"), bool):
+        prefs["hoverPanelShowTodos"] = raw["hoverPanelShowTodos"]
     if isinstance(raw.get("bounds"), dict):
         prefs["bounds"] = raw["bounds"]
+    if isinstance(raw.get("capsuleBounds"), dict):
+        prefs["capsuleBounds"] = raw["capsuleBounds"]
     return prefs
 
 
@@ -124,6 +141,10 @@ def save_prefs(prefs: dict[str, Any]) -> dict[str, Any]:
     merged["fontScale"] = min(1.25, max(0.85, round(float(merged["fontScale"]) * 20.0) / 20.0))
     merged["showRemoteTodos"] = bool(merged["showRemoteTodos"])
     merged["showCompleted"] = bool(merged["showCompleted"])
+    merged["capsuleMetric"] = merged["capsuleMetric"] if merged["capsuleMetric"] in CAPSULE_METRIC_ALLOWED else "todayTotal"
+    merged["capsuleShowTodoCount"] = bool(merged["capsuleShowTodoCount"])
+    merged["showMiniCapsuleOnMinimize"] = bool(merged["showMiniCapsuleOnMinimize"])
+    merged["hoverPanelShowTodos"] = bool(merged["hoverPanelShowTodos"])
     agy_sync.atomic_write_json(win_prefs_file(), merged, indent=2)
     return merged
 
@@ -325,7 +346,12 @@ class AgyDockService:
                 "fontChoice",
                 "showRemoteTodos",
                 "showCompleted",
+                "capsuleMetric",
+                "capsuleShowTodoCount",
+                "showMiniCapsuleOnMinimize",
+                "hoverPanelShowTodos",
                 "bounds",
+                "capsuleBounds",
             ):
                 if k in patch:
                     merged[k] = patch[k]
@@ -333,6 +359,67 @@ class AgyDockService:
             out = dict(self._prefs)
         self._notify_ui_changed()
         return out
+
+    def reset_capsule_prefs(self) -> dict[str, Any]:
+        with self._data_lock:
+            cur = dict(self._prefs)
+            defaults = default_prefs()
+            for k in ("capsuleMetric", "capsuleShowTodoCount", "showMiniCapsuleOnMinimize", "hoverPanelShowTodos"):
+                cur[k] = defaults[k]
+            self._prefs = save_prefs(cur)
+            out = dict(self._prefs)
+        self._notify_ui_changed()
+        return out
+
+    # MARK: 开机自启（Windows 注册表 HKCU\...\Run）
+
+    @staticmethod
+    def _launch_command_string() -> str:
+        if getattr(sys, "frozen", False):
+            return f'"{sys.executable}"'
+        script_path = Path(__file__).resolve().parent / "agydock_win.py"
+        exe = Path(sys.executable)
+        pythonw = exe.with_name("pythonw.exe")
+        runner = pythonw if pythonw.is_file() else exe
+        return f'"{runner}" "{script_path}"'
+
+    def get_launch_at_login(self) -> dict[str, Any]:
+        cmd = self._launch_command_string()
+        if sys.platform != "win32":
+            return {"supported": False, "enabled": False, "command": cmd, "error": None}
+        try:
+            import winreg  # type: ignore
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Run",
+                0,
+                winreg.KEY_READ,
+            ) as key:
+                try:
+                    val, _ = winreg.QueryValueEx(key, "AgyDock")
+                    return {"supported": True, "enabled": bool(str(val).strip()), "command": str(val), "error": None}
+                except FileNotFoundError:
+                    return {"supported": True, "enabled": False, "command": cmd, "error": None}
+        except Exception as exc:
+            return {"supported": True, "enabled": False, "command": cmd, "error": str(exc)}
+
+    def set_launch_at_login(self, enabled: bool) -> dict[str, Any]:
+        if sys.platform != "win32":
+            return {"supported": False, "enabled": False, "command": self._launch_command_string(), "error": "仅 Windows 环境支持注册表开机自启"}
+        import winreg  # type: ignore
+        with winreg.CreateKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Run",
+        ) as key:
+            if enabled:
+                winreg.SetValueEx(key, "AgyDock", 0, winreg.REG_SZ, self._launch_command_string())
+            else:
+                try:
+                    winreg.DeleteValue(key, "AgyDock")
+                except FileNotFoundError:
+                    pass
+        self._notify_ui_changed()
+        return self.get_launch_at_login()
 
     def reset_appearance(self) -> dict[str, Any]:
         with self._data_lock:
@@ -1544,6 +1631,7 @@ class AgyDockService:
             "toolActivityChart": tool_chart,
             "messageActivityChart": msg_chart,
             "summaryText": summary_text,
+            "capsuleMetrics": self.get_capsule_metrics_map(),
         }
 
     # MARK: 云同步
@@ -1766,13 +1854,104 @@ class AgyDockService:
         else:
             subprocess.Popen(["xdg-open", str(d)])
 
+    def get_capsule_metrics_map(self) -> dict[str, str]:
+        if not self._has_completed_initial_scan:
+            self.ensure_initial_token_scan(force_full=False)
+        files, titles, parents, origins, _, _ = self._merge_device_data(None)
+        stats_today = self._aggregate_stats(files, titles, parents, origins, "today")
+        stats_all = self._aggregate_stats(files, titles, parents, origins, "all")
+        if not self._has_completed_initial_scan and stats_all["totals"]["calls"] == 0:
+            return {"todayTotal": "—", "allTotal": "—", "todayNet": "—"}
+        return {
+            "todayTotal": format_cn_compact(stats_today["totals"]["totalTokens"]),
+            "allTotal": format_cn_compact(stats_all["totals"]["totalTokens"]),
+            "todayNet": format_cn_compact(stats_today["totals"]["netTokens"]),
+        }
+
+    def get_capsule_summary_payload(self, is_main_visible: bool = True) -> dict[str, Any]:
+        if not self._has_completed_initial_scan:
+            self.ensure_initial_token_scan(force_full=False)
+
+        files, titles, parents, origins, devices, _ = self._merge_device_data(None)
+        stats_today = self._aggregate_stats(files, titles, parents, origins, "today")
+        stats_7d = self._aggregate_stats(files, titles, parents, origins, "last7Days")
+        stats_all = self._aggregate_stats(files, titles, parents, origins, "all")
+
+        prefs = self.get_prefs()
+        metric = prefs.get("capsuleMetric") or "todayTotal"
+        if not self._has_completed_initial_scan and stats_all["totals"]["calls"] == 0:
+            capsule_text = "—"
+        elif metric == "allTotal":
+            capsule_text = format_cn_compact(stats_all["totals"]["totalTokens"])
+        elif metric == "todayNet":
+            capsule_text = format_cn_compact(stats_today["totals"]["netTokens"])
+        else:
+            capsule_text = format_cn_compact(stats_today["totals"]["totalTokens"])
+
+        cfg = agy_sync.load_or_create_sync_config()
+        device_name = str(cfg.get("deviceName") or agy_sync.default_device_name())
+        scope_label = f"全部 {len(devices)} 台设备" if len(devices) > 1 else device_name
+
+        todos_payload = self.get_todos_payload()
+        flat_open: list[dict[str, Any]] = []
+        for sec in todos_payload.get("sections") or []:
+            for item in sec.get("items") or []:
+                if not item.get("completed"):
+                    flat_open.append(item)
+        flat_open.sort(
+            key=lambda x: (
+                PRIORITY_ORDER.get(str(x.get("priority") or "none"), 4),
+                str(x.get("id") or ""),
+            )
+        )
+        top_todos = [
+            {
+                "id": it.get("id"),
+                "project": it.get("project"),
+                "title": it.get("title"),
+                "priority": it.get("priority") or "none",
+            }
+            for it in flat_open[:2]
+        ]
+
+        with self._data_lock:
+            is_scanning = self._is_scanning
+
+        return {
+            "version": APP_VERSION,
+            "scopeLabel": scope_label,
+            "deviceCount": len(devices),
+            "deviceName": device_name,
+            "capsuleValueText": capsule_text,
+            "capsuleMetric": metric,
+            "capsuleShowTodoCount": bool(prefs.get("capsuleShowTodoCount", False)),
+            "showMiniCapsuleOnMinimize": bool(prefs.get("showMiniCapsuleOnMinimize", True)),
+            "hoverPanelShowTodos": bool(prefs.get("hoverPanelShowTodos", True)),
+            "openTodoCount": int(todos_payload.get("openCount") or 0),
+            "topOpenTodos": top_todos,
+            "isMainWindowVisible": bool(is_main_visible),
+            "windowMode": prefs.get("windowMode") or "normal",
+            "isScanning": is_scanning,
+            "sync": self.get_sync_status(),
+            "launchAtLogin": self.get_launch_at_login(),
+            "preview": {
+                "today": stats_today,
+                "last7Days": stats_7d,
+                "all": stats_all,
+            },
+            "prefs": prefs,
+        }
+
     def get_bootstrap_payload(self, token_params: dict[str, Any] | None = None) -> dict[str, Any]:
         return {
+            "version": APP_VERSION,
             "platform": agy_sync.current_platform_name(),
             "prefs": self.get_prefs(),
             "todos": self.get_todos_payload(),
             "token": self.get_token_payload(token_params),
             "sync": self.get_sync_status(),
+            "launchAtLogin": self.get_launch_at_login(),
+            "capsuleMetrics": self.get_capsule_metrics_map(),
         }
 
 
@@ -1882,7 +2061,7 @@ class _AgyDockRequestHandler(BaseHTTPRequestHandler):
             self.send_error(HTTPStatus.NOT_FOUND)
             return
 
-        if safe_rel == "index.html":
+        if safe_rel.endswith(".html"):
             html = file_path.read_text(encoding="utf-8")
             injected = html.replace("__AGYDOCK_TOKEN__", self.api_token)
             body = injected.encode("utf-8")
@@ -1929,6 +2108,11 @@ class _AgyDockRequestHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/prefs":
                 self._send_json(HTTPStatus.OK, self.service.get_prefs())
+                return
+            if path == "/api/capsule-summary":
+                vis_fn = self.window_actions.get("is_main_visible")
+                is_vis = bool(vis_fn()) if vis_fn else True
+                self._send_json(HTTPStatus.OK, self.service.get_capsule_summary_payload(is_main_visible=is_vis))
                 return
             self._serve_static(path)
         except Exception as exc:
@@ -1988,12 +2172,18 @@ class _AgyDockRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/prefs":
                 if body.get("resetAppearance"):
                     prefs = self.service.reset_appearance()
+                elif body.get("resetCapsule"):
+                    prefs = self.service.reset_capsule_prefs()
                 else:
                     prefs = self.service.update_prefs(body)
                 cb = self.window_actions.get("apply_prefs")
                 if cb:
                     cb(prefs)
                 self._send_json(HTTPStatus.OK, prefs)
+                return
+            if path == "/api/system/launch-at-login":
+                res = self.service.set_launch_at_login(bool(body.get("enabled")))
+                self._send_json(HTTPStatus.OK, res)
                 return
             if path == "/api/window/mode":
                 mode = str(body.get("windowMode") or "normal")
@@ -2017,6 +2207,38 @@ class _AgyDockRequestHandler(BaseHTTPRequestHandler):
                 if cb:
                     cb()
                 self._send_json(HTTPStatus.OK, {"ok": True})
+                return
+            if path == "/api/window/show":
+                cb = self.window_actions.get("show")
+                if cb:
+                    cb(section=body.get("section"), open_settings_tab=body.get("openSettingsTab"))
+                self._send_json(HTTPStatus.OK, {"ok": True})
+                return
+            if path == "/api/window/toggle-main":
+                show = bool(body.get("visible", True))
+                cb = self.window_actions.get("show" if show else "minimize")
+                if cb:
+                    if show:
+                        cb(section=body.get("section"), open_settings_tab=body.get("openSettingsTab"))
+                    else:
+                        cb()
+                self._send_json(HTTPStatus.OK, {"ok": True, "visible": show})
+                return
+            if path == "/api/window/quit":
+                cb = self.window_actions.get("quit")
+                if cb:
+                    threading.Thread(target=cb, daemon=True).start()
+                self._send_json(HTTPStatus.OK, {"ok": True})
+                return
+            if path == "/api/capsule/hover-panel":
+                cb = self.window_actions.get("hover_panel")
+                if cb:
+                    cb(action=str(body.get("action") or "open"), source=str(body.get("source") or "capsule"))
+                self._send_json(HTTPStatus.OK, {"ok": True})
+                return
+            if path == "/api/capsule/bounds":
+                prefs = self.service.update_prefs({"capsuleBounds": body.get("bounds")})
+                self._send_json(HTTPStatus.OK, prefs)
                 return
             if path == "/api/window/open-data-dir":
                 self.service.open_data_dir()

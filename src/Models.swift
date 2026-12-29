@@ -156,10 +156,12 @@ struct TodoFile: Codable {
     var items: [TodoItem]
 }
 
-enum WindowMode: String, CaseIterable {
+enum WindowMode: String, CaseIterable, Identifiable, Sendable {
     case desktop
     case floating
     case normal
+
+    var id: String { rawValue }
 
     var title: String {
         switch self {
@@ -732,5 +734,98 @@ enum DockTypography {
             design = .monospaced
         }
         return .system(size: scaled, weight: weight, design: design)
+    }
+}
+
+enum AppMetadata {
+    static let version = "2.0.0"
+    static let repoURLString = "https://github.com/kltro/AgyTodo"
+}
+
+enum CapsuleDisplayMode: String, CaseIterable, Identifiable, Sendable {
+    case minimizedOnly
+    case always
+    case hidden
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .minimizedOnly: return "仅最小化显示"
+        case .always: return "始终显示"
+        case .hidden: return "不显示"
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .minimizedOnly: return "最小化时"
+        case .always: return "常驻"
+        case .hidden: return "隐藏"
+        }
+    }
+}
+
+enum CapsuleTokenMetric: String, CaseIterable, Identifiable, Sendable {
+    case todayTotal
+    case allTotal
+    case todayNet
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .todayTotal: return "今日总 Token"
+        case .allTotal: return "累计总 Token"
+        case .todayNet: return "今日净消耗"
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .todayTotal: return "今日总"
+        case .allTotal: return "累计总"
+        case .todayNet: return "今日净"
+        }
+    }
+}
+
+enum HoverTokenPreviewRange: String, CaseIterable, Identifiable, Sendable {
+    case today
+    case last7Days
+    case all
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .today: return "今日"
+        case .last7Days: return "近 7 天"
+        case .all: return "全部"
+        }
+    }
+}
+
+struct GlobalTokenPreviewBundle: Equatable {
+    var today: TokenSnapshot
+    var last7Days: TokenSnapshot
+    var all: TokenSnapshot
+    var deviceCount: Int
+    var scopeLabel: String
+
+    static let empty = GlobalTokenPreviewBundle(
+        today: .empty(range: .today),
+        last7Days: .empty(range: .last7Days),
+        all: .empty(range: .all),
+        deviceCount: 1,
+        scopeLabel: "本机"
+    )
+
+    func snapshot(for range: HoverTokenPreviewRange) -> TokenSnapshot {
+        switch range {
+        case .today: return today
+        case .last7Days: return last7Days
+        case .all: return all
+        }
     }
 }

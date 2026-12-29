@@ -851,7 +851,7 @@ button, input, textarea, select {
   position: fixed;
   top: 44px;
   right: 10px;
-  width: 294px;
+  width: 320px;
   max-height: calc(100vh - 56px);
   overflow-y: auto;
   background: var(--bg-elevated);
@@ -1105,4 +1105,34 @@ input[type="range"] {
   border-radius: 7px;
   padding: 3px 6px;
   font-size: calc(11px * var(--dock-scale));
+}
+
+.about-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--bg-pill);
+}
+.about-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+.about-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.about-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.about-name {
+  font-size: calc(12.5px * var(--dock-scale));
+  font-weight: 600;
 }

@@ -23,17 +23,21 @@ swift "$ROOT_DIR/scripts/gen_icon.swift" "$ICONSET_DIR"
 TMP_BIN="$TMP_DIR/AgyDock"
 swiftc -O -swift-version 5 \
   "$ROOT_DIR/src/Models.swift" \
+  "$ROOT_DIR/src/BrandIcon.swift" \
   "$ROOT_DIR/src/SyncManager.swift" \
   "$ROOT_DIR/src/TodoStore.swift" \
   "$ROOT_DIR/src/TokenStore.swift" \
+  "$ROOT_DIR/src/DockAppController.swift" \
   "$ROOT_DIR/src/TokenSharedComponents.swift" \
   "$ROOT_DIR/src/TokenStatsView.swift" \
   "$ROOT_DIR/src/TokenOverviewView.swift" \
   "$ROOT_DIR/src/TokenAnalysisView.swift" \
   "$ROOT_DIR/src/TokenViews.swift" \
+  "$ROOT_DIR/src/HoverControlPanelView.swift" \
+  "$ROOT_DIR/src/StatusBarController.swift" \
   "$ROOT_DIR/src/Views.swift" \
   "$ROOT_DIR/src/AppMain.swift" \
-  -framework SwiftUI -framework AppKit -framework Foundation -framework CFNetwork \
+  -framework SwiftUI -framework AppKit -framework Foundation -framework CFNetwork -framework ServiceManagement \
   -o "$TMP_BIN"
 
 killall AgyTodo 2>/dev/null || true

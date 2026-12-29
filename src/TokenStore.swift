@@ -161,6 +161,9 @@ final class TokenStore: ObservableObject {
     @Published var weeklyGroups: [WeeklyUsageGroup] = []
     @Published var toolActivityChart: MultiLineChartSnapshot = MultiLineChartSnapshot()
     @Published var messageActivityChart: MultiLineChartSnapshot = MultiLineChartSnapshot()
+    @Published private(set) var globalPreview: GlobalTokenPreviewBundle = .empty
+
+    var onGlobalPreviewChanged: ((GlobalTokenPreviewBundle) -> Void)?
 
     private var localFiles: [String: CachedTranscriptEntry] = [:]
     private var localTitles: [String: String] = [:]
@@ -265,6 +268,22 @@ final class TokenStore: ObservableObject {
             return "\(dev.name) · \(overview.totalConversations) 会话"
         }
         return "全部 \(availableDevices.count) 台设备 · \(overview.totalConversations) 会话"
+    }
+
+    func capsuleValueText(metric: CapsuleTokenMetric) -> String {
+        if !hasCompletedInitialScan && globalPreview.all.totals.calls == 0 {
+            return "—"
+        }
+        let value: Int64
+        switch metric {
+        case .todayTotal:
+            value = globalPreview.today.totals.totalTokens
+        case .allTotal:
+            value = globalPreview.all.totals.totalTokens
+        case .todayNet:
+            value = globalPreview.today.totals.netTokens
+        }
+        return TokenFormat.chineseCompact(value)
     }
 
     func buildSummaryText() -> String {
@@ -382,6 +401,60 @@ final class TokenStore: ObservableObject {
         rebuildAnalysis()
         rebuildToolChart()
         rebuildMessageChart()
+
+        let globalSource: (
+            files: [String: CachedTranscriptEntry],
+            titles: [String: String],
+            parents: [String: String],
+            originByRoot: [String: (name: String, isLocal: Bool)],
+            devices: [SyncedDeviceInfo]
+        )
+        if selectedDeviceId == nil {
+            globalSource = merged
+        } else {
+            globalSource = Self.mergeDeviceData(
+                localFiles: localFiles,
+                localTitles: localTitles,
+                localParents: localParents,
+                remoteSnapshots: syncConfig.enabled ? remoteSnapshots : [],
+                selfConfig: syncConfig,
+                selectedDeviceId: nil,
+                localUpdatedAt: lastUpdatedAt
+            )
+        }
+        let globalScopeLabel = globalSource.devices.count > 1
+            ? "全部 \(globalSource.devices.count) 台设备"
+            : (syncConfig.deviceName.isEmpty ? "本机" : syncConfig.deviceName)
+        let bundle = GlobalTokenPreviewBundle(
+            today: Self.aggregateRange(
+                files: globalSource.files,
+                titles: globalSource.titles,
+                parents: globalSource.parents,
+                origins: globalSource.originByRoot,
+                range: .today,
+                updatedAt: lastUpdatedAt
+            ),
+            last7Days: Self.aggregateRange(
+                files: globalSource.files,
+                titles: globalSource.titles,
+                parents: globalSource.parents,
+                origins: globalSource.originByRoot,
+                range: .last7Days,
+                updatedAt: lastUpdatedAt
+            ),
+            all: Self.aggregateRange(
+                files: globalSource.files,
+                titles: globalSource.titles,
+                parents: globalSource.parents,
+                origins: globalSource.originByRoot,
+                range: .all,
+                updatedAt: lastUpdatedAt
+            ),
+            deviceCount: globalSource.devices.count,
+            scopeLabel: globalScopeLabel
+        )
+        globalPreview = bundle
+        onGlobalPreviewChanged?(bundle)
     }
 
     private func rebuildRangeSnapshot() {

@@ -2,6 +2,7 @@
 """
 AgyDock Windows 桌面端主入口：
 - 默认启动 Edge WebView2 原生窗口（pywebview）+ 系统托盘（pystray）+ Win32 三态窗口层级/透明度/深浅色标题栏控制
+- 支持最小化后显示迷你 Token 胶囊（capsule.html），悬停或从托盘唤起快捷控制面板（quickpanel.html）
 - 若命令行传入 --web-only，则仅启动本地 HTTP+JSON 服务并打印访问 URL（便于调试与无桌面环境预览）
 - 若命令行传入 --self-test，则执行打包完整性与本地 API 冒烟测试后退出 0（供 CI 构建门禁使用）
 """
@@ -38,7 +39,7 @@ def app_icon_path() -> Path | None:
 
 
 class Win32WindowController:
-    """封装 Win32 原生窗口置顶/贴桌面层、WS_EX_LAYERED 透明度、DWM 深浅色标题栏与位置记忆。"""
+    """封装 Win32 原生窗口置顶/贴桌面层、WS_EX_LAYERED 透明度、TOOLWINDOW/Win11 圆角与 DWM 深浅色标题栏。"""
 
     HWND_TOPMOST = -1
     HWND_NOTOPMOST = -2
@@ -46,14 +47,19 @@ class Win32WindowController:
     SWP_NOMOVE = 0x0002
     SWP_NOSIZE = 0x0001
     SWP_NOACTIVATE = 0x0010
+    SWP_FRAMECHANGED = 0x0020
 
     GWL_EXSTYLE = -20
     WS_EX_LAYERED = 0x00080000
+    WS_EX_TOOLWINDOW = 0x00000080
+    WS_EX_APPWINDOW = 0x00040000
     LWA_ALPHA = 0x00000002
 
     DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+    DWMWA_WINDOW_CORNER_PREFERENCE = 33
     DWMWA_CAPTION_COLOR = 35
     DWMWA_TEXT_COLOR = 36
+    DWMWCP_ROUND = 2
 
     def __init__(self) -> None:
         self.hwnd: int | None = None
@@ -92,13 +98,45 @@ class Win32WindowController:
             return (0, 0, 1440, 900)
         try:
             class RECT(ctypes.Structure):
-                _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+                _fields_ = [
+                    ("left", ctypes.c_long),
+                    ("top", ctypes.c_long),
+                    ("right", ctypes.c_long),
+                    ("bottom", ctypes.c_long),
+                ]
 
             rect = RECT()
             ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0)  # SPI_GETWORKAREA
             return (rect.left, rect.top, rect.right, rect.bottom)
         except Exception:
             return (0, 0, 1440, 900)
+
+    @classmethod
+    def configure_floating_tool_window(cls, title: str) -> None:
+        if sys.platform != "win32":
+            return
+        try:
+            hwnd = ctypes.windll.user32.FindWindowW(None, title)
+            if not hwnd:
+                return
+            ex = ctypes.windll.user32.GetWindowLongW(hwnd, cls.GWL_EXSTYLE)
+            new_ex = (ex | cls.WS_EX_TOOLWINDOW) & (~cls.WS_EX_APPWINDOW)
+            ctypes.windll.user32.SetWindowLongW(hwnd, cls.GWL_EXSTYLE, new_ex)
+            ctypes.windll.user32.SetWindowPos(
+                hwnd,
+                cls.HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                cls.SWP_NOMOVE | cls.SWP_NOSIZE | cls.SWP_NOACTIVATE | cls.SWP_FRAMECHANGED,
+            )
+            corner = ctypes.c_int(cls.DWMWCP_ROUND)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                hwnd, cls.DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(corner), ctypes.sizeof(corner)
+            )
+        except Exception:
+            pass
 
     def bind_hwnd(self, title: str = "AgyDock") -> int | None:
         if not self.is_win32:
@@ -181,10 +219,56 @@ def compute_initial_bounds(prefs: dict) -> tuple[int, int, int, int]:
     return x, y, width, height
 
 
+def compute_capsule_bounds(prefs: dict) -> tuple[int, int, int, int]:
+    wl, wt, wr, wb = Win32WindowController.get_work_area()
+    w, h = 156, 36
+    saved = prefs.get("capsuleBounds")
+    if isinstance(saved, dict):
+        try:
+            x = int(saved["x"])
+            y = int(saved["y"])
+            if wl <= x <= wr - w and wt <= y <= wb - h:
+                return x, y, w, h
+        except Exception:
+            pass
+    return wr - w - 20, wb - h - 14, w, h
+
+
+def compute_quick_panel_bounds(source: str, capsule_window: object | None) -> tuple[int, int, int, int]:
+    wl, wt, wr, wb = Win32WindowController.get_work_area()
+    w, h = 336, 438
+    if source == "capsule" and capsule_window is not None:
+        try:
+            cx = int(capsule_window.x)  # type: ignore[attr-defined]
+            cy = int(capsule_window.y)  # type: ignore[attr-defined]
+            cw = int(capsule_window.width)  # type: ignore[attr-defined]
+            ch = int(capsule_window.height)  # type: ignore[attr-defined]
+            px = cx + cw // 2 - w // 2
+            px = max(wl + 8, min(px, wr - w - 8))
+            if cy > (wt + wb) // 2:
+                py = cy - h
+            else:
+                py = cy + ch
+            py = max(wt + 8, min(py, wb - h - 8))
+            return px, py, w, h
+        except Exception:
+            pass
+    px = max(wl + 8, wr - w - 16)
+    py = max(wt + 8, wb - h - 12)
+    return px, py, w, h
+
+
 def run_self_test() -> int:
-    if not UI_DIR_PATH.is_dir() or not (UI_DIR_PATH / "index.html").is_file():
-        print(f"SELF_TEST_FAIL: missing UI assets at {UI_DIR_PATH}", file=sys.stderr)
-        return 1
+    required_assets = [
+        UI_DIR_PATH / "index.html",
+        UI_DIR_PATH / "capsule.html",
+        UI_DIR_PATH / "quickpanel.html",
+        UI_DIR_PATH / "brand-icon.png",
+    ]
+    for asset in required_assets:
+        if not asset.is_file():
+            print(f"SELF_TEST_FAIL: missing UI asset at {asset}", file=sys.stderr)
+            return 1
 
     if sys.platform == "win32":
         import webview  # noqa: F401
@@ -199,9 +283,40 @@ def run_self_test() -> int:
             health = json.loads(resp.read().decode("utf-8"))
         with urllib.request.urlopen(f"{srv.url}api/bootstrap", timeout=10) as resp:
             boot = json.loads(resp.read().decode("utf-8"))
+        with urllib.request.urlopen(f"{srv.url}api/capsule-summary", timeout=10) as resp:
+            cap = json.loads(resp.read().decode("utf-8"))
+        for page in ("capsule.html", "quickpanel.html", "brand-icon.png"):
+            with urllib.request.urlopen(f"{srv.url}{page}", timeout=5) as resp:
+                assert resp.status == 200
+                body = resp.read()
+                assert len(body) > 64
+
         assert health.get("ok") is True
-        assert "todos" in boot and "token" in boot and "sync" in boot
-        print(f"SELF_TEST_OK platform={health.get('platform')} port={srv.port}")
+        assert "todos" in boot and "token" in boot and "sync" in boot and "launchAtLogin" in boot and "capsuleMetrics" in boot
+        assert "capsuleValueText" in cap and "preview" in cap and "topOpenTodos" in cap
+        assert boot["capsuleMetrics"].get("todayTotal") == cap.get("capsuleValueText")
+
+        req = urllib.request.Request(
+            f"{srv.url}api/prefs",
+            data=json.dumps({"capsuleMetric": "allTotal", "capsuleShowTodoCount": True}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-AgyDock-Token": srv.api_token},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            updated_prefs = json.loads(resp.read().decode("utf-8"))
+        assert updated_prefs.get("capsuleMetric") == "allTotal" and updated_prefs.get("capsuleShowTodoCount") is True
+
+        req_reset = urllib.request.Request(
+            f"{srv.url}api/prefs",
+            data=json.dumps({"resetCapsule": True}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-AgyDock-Token": srv.api_token},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_reset, timeout=5) as resp:
+            reset_prefs = json.loads(resp.read().decode("utf-8"))
+        assert reset_prefs.get("capsuleMetric") == "todayTotal" and reset_prefs.get("capsuleShowTodoCount") is False
+
+        print(f"SELF_TEST_OK version={boot.get('version')} platform={health.get('platform')} port={srv.port}")
         return 0
     finally:
         srv.stop()
@@ -239,17 +354,39 @@ def main() -> int:
     service = AgyDockService()
     prefs = service.get_prefs()
 
-    window_ref: dict[str, object] = {"window": None, "tray": None, "exiting": False, "visible": True}
+    window_ref: dict[str, object] = {
+        "window": None,
+        "capsule": None,
+        "quick_panel": None,
+        "tray": None,
+        "exiting": False,
+        "visible": True,
+        "quick_panel_visible": False,
+    }
 
-    def reload_frontend(section: str | None = None) -> None:
+    def reload_frontend(section: str | None = None, open_settings_tab: str | None = None) -> None:
         win = window_ref.get("window")
-        if win is None:
-            return
-        try:
-            arg = f"'{section}'" if section else "null"
-            win.evaluate_js(f"window.__AGYDOCK_RELOAD__ && window.__AGYDOCK_RELOAD__({arg})")  # type: ignore[attr-defined]
-        except Exception:
-            pass
+        if win is not None:
+            try:
+                arg1 = f"'{section}'" if section else "null"
+                arg2 = f"'{open_settings_tab}'" if open_settings_tab else "null"
+                win.evaluate_js(f"window.__AGYDOCK_RELOAD__ && window.__AGYDOCK_RELOAD__({arg1}, {arg2})")  # type: ignore[attr-defined]
+            except Exception:
+                pass
+
+        cap = window_ref.get("capsule")
+        if cap is not None:
+            try:
+                cap.evaluate_js("window.__AGYDOCK_CAPSULE_RELOAD__ && window.__AGYDOCK_CAPSULE_RELOAD__()")  # type: ignore[attr-defined]
+            except Exception:
+                pass
+
+        qp = window_ref.get("quick_panel")
+        if qp is not None and window_ref.get("quick_panel_visible"):
+            try:
+                qp.evaluate_js("window.__AGYDOCK_QUICKPANEL_RELOAD__ && window.__AGYDOCK_QUICKPANEL_RELOAD__()")  # type: ignore[attr-defined]
+            except Exception:
+                pass
 
     def refresh_tray_tooltip() -> None:
         tray = window_ref.get("tray")
@@ -275,31 +412,140 @@ def main() -> int:
         else:
             win32.apply_opacity(float(p.get("activeOpacity") or 1.0))
 
+        # 若当前主窗处于隐藏状态，同步刷新迷你胶囊显隐
+        if not window_ref.get("visible"):
+            cap = window_ref.get("capsule")
+            if cap is not None:
+                try:
+                    if p.get("showMiniCapsuleOnMinimize", True):
+                        cap.show()  # type: ignore[attr-defined]
+                        Win32WindowController.configure_floating_tool_window("AgyDock Capsule")
+                    else:
+                        cap.hide()  # type: ignore[attr-defined]
+                except Exception:
+                    pass
+
     def set_opacity_state(hovered: bool = False, focused: bool = True, preview: float | None = None) -> None:
         p = service.get_prefs()
         apply_prefs_to_window(p, focused=focused, hovered=hovered, preview=preview)
 
+    def hide_quick_panel() -> None:
+        qp = window_ref.get("quick_panel")
+        window_ref["quick_panel_visible"] = False
+        if qp is not None:
+            try:
+                qp.hide()  # type: ignore[attr-defined]
+            except Exception:
+                pass
+
+    def open_quick_panel(source: str = "capsule") -> None:
+        qp = window_ref.get("quick_panel")
+        if qp is None:
+            return
+        px, py, _, _ = compute_quick_panel_bounds(source, window_ref.get("capsule"))
+        try:
+            qp.move(px, py)  # type: ignore[attr-defined]
+            qp.show()  # type: ignore[attr-defined]
+            window_ref["quick_panel_visible"] = True
+            Win32WindowController.configure_floating_tool_window("AgyDock Quick Control")
+            qp.evaluate_js("window.__AGYDOCK_QUICKPANEL_RELOAD__ && window.__AGYDOCK_QUICKPANEL_RELOAD__()")  # type: ignore[attr-defined]
+        except Exception:
+            pass
+
+    def handle_hover_panel(action: str = "open", source: str = "capsule") -> None:
+        if action == "close":
+            hide_quick_panel()
+        elif action == "toggle":
+            if window_ref.get("quick_panel_visible"):
+                hide_quick_panel()
+            else:
+                open_quick_panel(source=source)
+        else:
+            open_quick_panel(source=source)
+
+    def save_capsule_bounds() -> None:
+        cap = window_ref.get("capsule")
+        if cap is None:
+            return
+        try:
+            service.update_prefs({"capsuleBounds": {"x": int(cap.x), "y": int(cap.y)}})  # type: ignore[attr-defined]
+        except Exception:
+            pass
+
     def minimize_to_tray() -> None:
         win = window_ref.get("window")
+        cap = window_ref.get("capsule")
+        hide_quick_panel()
         if win is not None:
             try:
                 win.hide()  # type: ignore[attr-defined]
                 window_ref["visible"] = False
             except Exception:
                 pass
+        p = service.get_prefs()
+        if cap is not None and p.get("showMiniCapsuleOnMinimize", True):
+            cx, cy, _, _ = compute_capsule_bounds(p)
+            try:
+                cap.move(cx, cy)  # type: ignore[attr-defined]
+                cap.show()  # type: ignore[attr-defined]
+                Win32WindowController.configure_floating_tool_window("AgyDock Capsule")
+                cap.evaluate_js("window.__AGYDOCK_CAPSULE_RELOAD__ && window.__AGYDOCK_CAPSULE_RELOAD__()")  # type: ignore[attr-defined]
+            except Exception:
+                pass
 
-    def show_main_window(switch_section: str | None = None) -> None:
+    def show_main_window(section: str | None = None, open_settings_tab: str | None = None) -> None:
         win = window_ref.get("window")
+        cap = window_ref.get("capsule")
+        hide_quick_panel()
+        if cap is not None:
+            try:
+                save_capsule_bounds()
+                cap.hide()  # type: ignore[attr-defined]
+            except Exception:
+                pass
         if win is not None:
             try:
                 win.show()  # type: ignore[attr-defined]
                 win.restore()  # type: ignore[attr-defined]
                 window_ref["visible"] = True
-                if switch_section:
-                    reload_frontend(switch_section)
+                if section or open_settings_tab:
+                    reload_frontend(section, open_settings_tab)
                 apply_prefs_to_window(service.get_prefs(), focused=True)
             except Exception:
                 pass
+
+    def quit_entire_app() -> None:
+        window_ref["exiting"] = True
+        try:
+            win = window_ref.get("window")
+            if win is not None:
+                service.update_prefs(
+                    {
+                        "bounds": {
+                            "x": int(win.x),  # type: ignore[attr-defined]
+                            "y": int(win.y),  # type: ignore[attr-defined]
+                            "width": int(win.width),  # type: ignore[attr-defined]
+                            "height": int(win.height),  # type: ignore[attr-defined]
+                        }
+                    }
+                )
+        except Exception:
+            pass
+        save_capsule_bounds()
+        tray = window_ref.get("tray")
+        if tray is not None:
+            try:
+                tray.stop()  # type: ignore[attr-defined]
+            except Exception:
+                pass
+        for key in ("quick_panel", "capsule", "window"):
+            w = window_ref.get(key)
+            if w is not None:
+                try:
+                    w.destroy()  # type: ignore[attr-defined]
+                except Exception:
+                    pass
+        server.stop()
 
     server = AgyDockHTTPServer(
         service,
@@ -307,6 +553,10 @@ def main() -> int:
             "apply_prefs": lambda p: apply_prefs_to_window(p, focused=True),
             "set_opacity_state": set_opacity_state,
             "minimize": minimize_to_tray,
+            "show": show_main_window,
+            "quit": quit_entire_app,
+            "hover_panel": handle_hover_panel,
+            "is_main_visible": lambda: bool(window_ref.get("visible")),
         },
         port=args.port,
     )
@@ -352,6 +602,37 @@ def main() -> int:
     )
     window_ref["window"] = window
 
+    cx, cy, cw, ch = compute_capsule_bounds(prefs)
+    capsule_window = webview.create_window(
+        "AgyDock Capsule",
+        f"{server.url}capsule.html",
+        x=cx,
+        y=cy,
+        width=cw,
+        height=ch,
+        frameless=True,
+        easy_drag=True,
+        on_top=True,
+        resizable=False,
+        hidden=True,
+    )
+    window_ref["capsule"] = capsule_window
+
+    px, py, pw, ph = compute_quick_panel_bounds("tray", None)
+    quick_panel_window = webview.create_window(
+        "AgyDock Quick Control",
+        f"{server.url}quickpanel.html",
+        x=px,
+        y=py,
+        width=pw,
+        height=ph,
+        frameless=True,
+        on_top=True,
+        resizable=False,
+        hidden=True,
+    )
+    window_ref["quick_panel"] = quick_panel_window
+
     def save_current_bounds() -> None:
         try:
             service.update_prefs(
@@ -371,7 +652,6 @@ def main() -> int:
         save_current_bounds()
         if window_ref.get("exiting"):
             return True
-        # 点关闭按钮时收起到系统托盘，避免误退出
         if window_ref.get("tray") is not None:
             minimize_to_tray()
             return False
@@ -390,19 +670,12 @@ def main() -> int:
         if ico:
             image = Image.open(ico)
         else:
-            image = Image.new("RGBA", (64, 64), (36, 72, 160, 255))
+            image = Image.new("RGBA", (64, 64), (18, 22, 31, 255))
             draw = ImageDraw.Draw(image)
-            draw.rounded_rectangle([6, 6, 58, 58], radius=14, fill=(59, 130, 246, 255))
+            draw.rounded_rectangle([4, 4, 60, 60], radius=14, fill=(24, 29, 41, 255))
 
-        def quit_app(icon, _item) -> None:
-            window_ref["exiting"] = True
-            save_current_bounds()
-            icon.stop()
-            try:
-                window.destroy()
-            except Exception:
-                pass
-            server.stop()
+        def quit_app(_icon, _item) -> None:
+            quit_entire_app()
 
         def set_mode(mode: str):
             def _handler(_icon, _item) -> None:
@@ -412,7 +685,12 @@ def main() -> int:
             return _handler
 
         menu = pystray.Menu(
-            pystray.MenuItem("显示 / 隐藏 AgyDock", lambda _i, _it: minimize_to_tray() if window_ref.get("visible") else show_main_window(), default=True),
+            pystray.MenuItem(
+                "显示 / 隐藏 AgyDock",
+                lambda _i, _it: minimize_to_tray() if window_ref.get("visible") else show_main_window(),
+                default=True,
+            ),
+            pystray.MenuItem("快捷控制与 Token 预览", lambda _i, _it: open_quick_panel("tray")),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("切换到：待办", lambda _i, _it: show_main_window("todo")),
             pystray.MenuItem("切换到：Token 统计", lambda _i, _it: show_main_window("token")),
@@ -427,6 +705,7 @@ def main() -> int:
                 lambda _i, _it: service.update_prefs({"showRemoteTodos": not service.get_prefs().get("showRemoteTodos", True)}),
                 checked=lambda _it: bool(service.get_prefs().get("showRemoteTodos", True)),
             ),
+            pystray.MenuItem("应用设置…", lambda _i, _it: show_main_window(open_settings_tab="general")),
             pystray.MenuItem("打开数据目录 (~/.gemini/todo)", lambda _i, _it: service.open_data_dir()),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("退出 AgyDock", quit_app),

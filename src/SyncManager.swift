@@ -345,11 +345,19 @@ enum TodoSyncMerger {
 @MainActor
 final class SyncManager: ObservableObject {
     @Published var config: SyncConfig
-    @Published var isSyncing: Bool = false
-    @Published var lastSyncedAt: Date? = nil
-    @Published var lastSyncError: String? = nil
+    @Published var isSyncing: Bool = false {
+        didSet { onSyncStateChanged?() }
+    }
+    @Published var lastSyncedAt: Date? = nil {
+        didSet { onSyncStateChanged?() }
+    }
+    @Published var lastSyncError: String? = nil {
+        didSet { onSyncStateChanged?() }
+    }
     @Published var rclonePath: String? = nil
     @Published var configuredRemotes: [String] = []
+
+    var onSyncStateChanged: (() -> Void)?
 
     private nonisolated static let autoSyncInterval: TimeInterval = 60
     private let syncQueue = DispatchQueue(label: "com.agydock.cloud-sync", qos: .utility)

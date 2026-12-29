@@ -20,7 +20,10 @@
 - **按项目独立归档**：顶部动态生成各项目标签页，支持在「全部」下按项目分块展示，避免不同仓库/项目的待办混杂。
 - **可勾选验收清单与技术备注**：每张待办卡片支持展开查看背景、`checklist` 逐项勾选、外链打开及等宽字体技术路径备注。
 - **一键回原对话（零辅助功能权限）**：点击卡片上的「↗ 回对话」按钮，自动复制原对话标题并激活 Antigravity 窗口，按 `⌘K` 粘贴回车即可定位。
-- **菜单栏常驻**：通过 `LSUIElement` 隐藏 Dock 图标，仅在顶部菜单栏显示未完成计数，支持左键显隐与右键快速操作。
+- **正式桌面应用体验（`v2.0.0`）**：
+  - **统一品牌图标体系**：macOS（`.icns`）与 Windows（`.ico`）采用统一极简暗夜几何 `A-Dock` 图标，通知栏配备矢量自适应模板徽标。
+  - **最小化通知栏胶囊 + 悬停控制面板**：macOS 收起主窗后顶部状态栏显示圆角 **总 Token 胶囊**（Windows 端提供可拖动桌面迷你 Token 胶囊 + 托盘入口）；鼠标悬停即弹出 **快捷控制面**（一键显隐桌面浮窗、切换窗口层级、预览今日/7天/全部 Token、勾选高优待办与立即云同步，纯事件驱动、零定时器轮询）。
+  - **独立应用化配置**：支持切换显示/隐藏程序坞（Dock）图标、配置双端开机自动启动（macOS `SMAppService` / Windows 注册表）、独立「外观 / 胶囊 / 云同步 / 通用」四分页设置。
 
 ## 目录结构
 
@@ -29,32 +32,37 @@
 ├── bin/
 │   └── agy-todo             # Python CLI 工具（原子读写 ~/.gemini/todo/todos.json）
 ├── resources/
+│   ├── AppIconMaster.png    # 统一品牌图标底图（Option B 几何 A-Dock）
 │   └── Info.plist           # macOS 应用元数据配置
 ├── scripts/
 │   ├── agy_sync.py                 # 跨平台多机同步工具（macOS / Windows，Token + 待办双向合并）
 │   ├── build.sh                    # 一键生成图标、编译、签名并安装至 /Applications/AgyDock.app
-│   ├── gen_icon.swift              # 生成矢量圆角图标集
+│   ├── gen_icon.swift              # 基于 AppIconMaster.png 生成 macOS HIG 圆角图标集
 │   └── win_setup.ps1               # Windows 一键初始化与可选定时同步任务配置脚本
 ├── windows/
-│   ├── agydock_win.py              # Windows 原生 WebView2 浮窗 + 系统托盘 + Win32 置顶/贴桌面层/透明度
-│   ├── backend.py                  # 本地聚合/待办 CRUD/云同步调度与随机端口本地 HTTP API
+│   ├── agydock_win.py              # Windows 原生 WebView2 浮窗 + 迷你胶囊 + 快捷控制卡 + 系统托盘 + Win32 层级/透明度
+│   ├── backend.py                  # 本地聚合/待办 CRUD/云同步调度/开机自启与随机端口本地 HTTP API
 │   ├── build_win.ps1               # Windows PyInstaller 一键打包 AgyDock.exe 脚本
-│   ├── gen_icon.py                 # 生成 Windows 多分辨率 app.ico
+│   ├── gen_icon.py                 # 生成 Windows 多分辨率 app.ico 与 UI 品牌小图标
 │   ├── launch.ps1                  # Windows 源码一键启动桌面界面脚本
 │   ├── requirements.txt            # Windows 端依赖（pywebview / pystray / Pillow / pyinstaller）
-│   └── ui/                         # 离线单页前端（index.html / styles.css / app.js）
+│   └── ui/                         # 离线单页前端（index.html / capsule.html / quickpanel.html / styles.css / app.js）
 └── src/
-    ├── AppMain.swift               # 窗口管理、三态层级、焦点/悬停透明度与菜单栏入口
-    ├── Models.swift                # 待办与 Token 数据模型、格式化工具与项目配色映射
+    ├── AppMain.swift               # 窗口管理、三态层级、原生应用菜单与程序生命周期入口
+    ├── BrandIcon.swift             # 通知栏自适应矢量模板小图标与品牌徽标视图
+    ├── DockAppController.swift     # 应用级状态单一真源（胶囊策略、Dock 图标、SMAppService 开机自启）
+    ├── HoverControlPanelView.swift # 状态栏悬停快捷控制面（浮窗开关、Token 预览、待办速览）
+    ├── Models.swift                # 待办与 Token 数据模型、胶囊枚举、格式化工具与配色映射
+    ├── StatusBarController.swift   # 通知栏 Token 胶囊与纯事件驱动悬停 NSPanel 几何桥接控制器
     ├── SyncManager.swift           # rclone Google Drive 双向同步引擎、系统代理透传与 LWW 合并
     ├── TodoStore.swift             # 本地 JSON 读写、目录事件监听、Tombstone 软删除与 Antigravity 唤起
     ├── TokenAnalysisView.swift     # 分析子页（用量历史堆叠图、会话排行、每周用量、工具与消息折线图）
     ├── TokenOverviewView.swift     # 概览子页（3×2 指标卡、52 周热力图、12 周柱图与累计面积曲线）
     ├── TokenSharedComponents.swift # 通用毛玻璃卡片、胶囊选择器、悬停行高亮与通用折线图组件
     ├── TokenStatsView.swift        # 统计子页（今日/7天/30天/全部、KPI、趋势、模型与 Top 5 对话）
-    ├── TokenStore.swift            # transcript.jsonl 增量流式扫描、区间合并缓存与 SQLite 会话标题关联
+    ├── TokenStore.swift            # transcript.jsonl 增量流式扫描、全局设备预览与 SQLite 会话标题关联
     ├── TokenViews.swift            # Token 看板主容器、子页切换、告警条与底部汇总栏
-    └── Views.swift                 # 双板块 SwiftUI 毛玻璃浮窗、待办卡片、编辑器与透明度面板
+    └── Views.swift                 # 双板块 SwiftUI 毛玻璃浮窗、待办卡片、编辑器与四分页设置面板
 ```
 
 ## 快速构建与安装

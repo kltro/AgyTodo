@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="agydock-token" content="__AGYDOCK_TOKEN__" />
+  <title>AgyDock Quick Control</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow-y: auto;
+      background: var(--bg-shell);
+    }
+    .qp-shell {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      padding: 12px;
+      min-height: 100%;
+    }
+    .qp-top {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .qp-brand-ico {
+      width: 20px;
+      height: 20px;
+      border-radius: 5px;
+      flex-shrink: 0;
+    }
+    .qp-title {
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .qp-scope {
+      font-size: 10px;
+      color: var(--text-secondary);
+      background: var(--bg-pill);
+      padding: 2px 7px;
+      border-radius: 99px;
+      max-width: 135px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .qp-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 11px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .qp-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .qp-card-head {
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .qp-link-btn {
+      border: none;
+      background: transparent;
+      color: var(--accent);
+      font-size: 10.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .qp-big-val {
+      font-size: 22px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.1;
+    }
+    .qp-hit-pill {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 99px;
+      color: var(--cyan);
+      background: rgba(56, 189, 248, 0.14);
+      font-variant-numeric: tabular-nums;
+    }
+    .qp-subline {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 10.5px;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+    .qp-dot {
+      display: inline-block;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      margin-right: 4px;
+    }
+    .qp-bar-track {
+      height: 6px;
+      display: flex;
+      gap: 2px;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .qp-bar-seg {
+      height: 100%;
+      border-radius: 3px;
+    }
+    .qp-model-legend {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 10px;
+      color: var(--text-secondary);
+    }
+    .qp-todo-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 3px 4px;
+      border-radius: 6px;
+    }
+    .qp-todo-row:hover {
+      background: var(--bg-pill);
+    }
+    .qp-todo-check {
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      font-size: 13px;
+      line-height: 1;
+      padding: 1px 2px;
+    }
+    .qp-todo-title {
+      flex: 1;
+      font-size: 11px;
+      font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .qp-footer {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: auto;
+    }
+    .qp-pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border: none;
+      background: var(--bg-pill);
+      color: var(--text-secondary);
+      padding: 4px 8px;
+      border-radius: 99px;
+      font-size: 10.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .qp-pill-btn:hover {
+      background: var(--bg-pill-active);
+      color: var(--text-primary);
+    }
+  </style>
+</head>
+<body>
+  <div id="qpRoot" class="qp-shell">
+    <div class="qp-top">
+      <img src="/brand-icon.png" alt="AgyDock" class="qp-brand-ico" />
+      <span class="qp-title">AgyDock</span>
+      <span id="qpScope" class="qp-scope">本机</span>
+      <div class="header-spacer"></div>
+      <button type="button" id="qpSyncBtn" class="icon-btn hidden" title="立即与 Google Drive 同步">☁</button>
+      <button type="button" id="qpRefreshBtn" class="icon-btn" title="刷新统计">↻</button>
+      <button type="button" id="qpExpandBtn" class="icon-btn" title="展开主浮窗">↗</button>
+    </div>
+
+    <div class="qp-card">
+      <div class="qp-row">
+        <span class="qp-card-head">显示桌面浮窗</span>
+        <input type="checkbox" id="qpMainVisibleChk" />
+      </div>
+      <div class="qp-row">
+        <span style="font-size:11px;color:var(--text-secondary)">窗口层级</span>
+        <div class="seg-control compact" id="qpModeSeg">
+          <button type="button" class="seg-btn" data-mode="desktop">贴桌面层</button>
+          <button type="button" class="seg-btn" data-mode="floating">置顶</button>
+          <button type="button" class="seg-btn" data-mode="normal">普通</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="qp-card">
+      <div class="qp-row">
+        <span class="qp-card-head">Token 预览</span>
+        <div class="seg-control compact" id="qpRangeSeg">
+          <button type="button" class="seg-btn active" data-range="today">今日</button>
+          <button type="button" class="seg-btn" data-range="last7Days">近 7 天</button>
+          <button type="button" class="seg-btn" data-range="all">全部</button>
+        </div>
+        <button type="button" id="qpTokenDetailBtn" class="qp-link-btn">详情 ›</button>
+      </div>
+      <div id="qpTokenBody"></div>
+    </div>
+
+    <div id="qpTodoCard" class="qp-card">
+      <div class="qp-row">
+        <div style="display:flex;align-items:center;gap:6px">
+          <span class="qp-card-head">待办速览</span>
+          <span id="qpTodoCountBadge" class="badge-pill">0</span>
+        </div>
+        <button type="button" id="qpTodoAllBtn" class="qp-link-btn">查看全部 ›</button>
+      </div>
+      <div id="qpTodoList"></div>
+    </div>
+
+    <div class="qp-footer">
+      <button type="button" id="qpLaunchBtn" class="qp-pill-btn">
+        <span id="qpLaunchDot" class="qp-dot" style="background:var(--text-tertiary)"></span>
+        <span>开机自启</span>
+      </button>
+      <div class="header-spacer"></div>
+      <button type="button" id="qpSettingsBtn" class="qp-pill-btn">⚙ 设置</button>
+      <button type="button" id="qpQuitBtn" class="qp-pill-btn">⏻ 退出</button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const TOKEN = document.querySelector('meta[name="agydock-token"]')?.getAttribute("content") || "";
+      const CHART_PALETTE = ["#5ea8ff", "#f59e56", "#5cd685", "#f472b6", "#a78bfa", "#38bdf8"];
+      const PRIO_META = {
+        urgent: { label: "紧急", color: "#f04f4f" },
+        high: { label: "高", color: "#f59930" },
+        medium: { label: "中", color: "#40a0fa" },
+        low: { label: "低", color: "#8f9eae" },
+        none: { label: "普通", color: "#8b949e" },
+      };
+
+      let previewRange = "today";
+      let summary = null;
+
+      function esc(str) {
+        return String(str ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      }
+      function fmtCompact(v) {
+        const n = Number(v || 0);
+        const abs = Math.abs(n);
+        const sign = n < 0 ? "-" : "";
+        if (abs >= 1e8) return `${sign}${(abs / 1e8).toFixed(1)} 亿`;
+        if (abs >= 1e4) {
+          const wan = abs / 1e4;
+          return `${sign}${wan >= 100 ? wan.toFixed(0) : wan.toFixed(1)} 万`;
+        }
+        return n.toLocaleString("en-US");
+      }
+      function fmtPct(r) { return `${(Number(r || 0) * 100).toFixed(1)}%`; }
+      function fmtShare(r) {
+        const v = Number(r || 0);
+        if (v <= 0) return "0%";
+        if (v < 0.001) return "<0.1%";
+        return `${(v * 100).toFixed(1)}%`;
+      }
+      function compactModel(raw) {
+        return String(raw || "").startsWith("gemini-") ? String(raw).slice(7) : String(raw || "");
+      }
+
+      async function apiGet(path) {
+        const res = await fetch(path, { cache: "no-store" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        return data;
+      }
+
+      async function apiPost(path, body = {}) {
+        const res = await fetch(path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-AgyDock-Token": TOKEN },
+          body: JSON.stringify(body),
+        });
+        return res.json();
+      }
+
+      function applyTheme(prefs) {
+        let theme = (prefs && prefs.theme) || "system";
+        if (theme === "system") {
+          theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        }
+        document.documentElement.setAttribute("data-theme", theme);
+      }
+
+      function renderTokenPreview() {
+        const container = document.getElementById("qpTokenBody");
+        if (!summary) return;
+        const snap = (summary.preview && summary.preview[previewRange]) || { totals: {}, modelRows: [], activeConversationCount: 0 };
+        const tot = snap.totals || {};
+        const topModels = (snap.modelRows || []).slice(0, 3);
+        const topSum = topModels.reduce((acc, m) => acc + (m.totals?.totalTokens || 0), 0);
+        const other = Math.max(0, (tot.totalTokens || 0) - topSum);
+
+        let html = `
+          <div class="qp-row" style="align-items:baseline">
+            <div style="display:flex;align-items:baseline;gap:6px">
+              <span class="qp-big-val">${fmtCompact(tot.totalTokens || 0)}</span>
+              <span style="font-size:10.5px;color:var(--text-secondary)">总 Token</span>
+            </div>
+            <span class="qp-hit-pill">命中 ${fmtPct(tot.cacheHitRate || 0)}</span>
+          </div>
+          <div class="qp-subline">
+            <span><span class="qp-dot" style="background:var(--green)"></span>净消耗 ${fmtCompact(tot.netTokens || 0)}</span>
+            <span><span class="qp-dot" style="background:var(--orange)"></span>${Number(tot.calls || 0).toLocaleString("en-US")} 次调用</span>
+            <span style="margin-left:auto">${snap.activeConversationCount || 0} 会话</span>
+          </div>`;
+
+        if ((tot.totalTokens || 0) > 0 && topModels.length > 0) {
+          const denom = Math.max(1, tot.totalTokens || 1);
+          html += `<div class="qp-bar-track">`;
+          topModels.forEach((m, idx) => {
+            const pct = Math.max(2, ((m.totals?.totalTokens || 0) / denom) * 100);
+            html += `<div class="qp-bar-seg" style="width:${pct.toFixed(1)}%;background:${CHART_PALETTE[idx % CHART_PALETTE.length]}"></div>`;
+          });
+          if (other > 0) {
+            html += `<div class="qp-bar-seg" style="flex:1;background:rgba(148,163,184,0.35)"></div>`;
+          }
+          html += `</div><div class="qp-model-legend">`;
+          topModels.slice(0, 2).forEach((m, idx) => {
+            html += `<span><span class="qp-dot" style="background:${CHART_PALETTE[idx % CHART_PALETTE.length]}"></span>${esc(compactModel(m.model))} ${fmtShare(m.share)}</span>`;
+          });
+          html += `</div>`;
+        } else {
+          html += `<div style="font-size:10.5px;color:var(--text-secondary)">当前周期暂无消耗记录</div>`;
+        }
+        container.innerHTML = html;
+      }
+
+      function render() {
+        if (!summary) return;
+        applyTheme(summary.prefs);
+        document.getElementById("qpScope").textContent = summary.scopeLabel || "本机";
+        const syncBtn = document.getElementById("qpSyncBtn");
+        syncBtn.classList.toggle("hidden", !summary.sync?.config?.enabled);
+        syncBtn.style.color = summary.sync?.lastSyncError ? "var(--orange)" : "var(--accent)";
+
+        document.getElementById("qpMainVisibleChk").checked = Boolean(summary.isMainWindowVisible);
+        document.querySelectorAll("#qpModeSeg [data-mode]").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-mode") === summary.windowMode);
+        });
+        document.querySelectorAll("#qpRangeSeg [data-range]").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-range") === previewRange);
+        });
+        renderTokenPreview();
+
+        const todoCard = document.getElementById("qpTodoCard");
+        todoCard.classList.toggle("hidden", summary.hoverPanelShowTodos === false);
+        document.getElementById("qpTodoCountBadge").textContent = String(summary.openTodoCount ?? 0);
+        const list = document.getElementById("qpTodoList");
+        const items = summary.topOpenTodos || [];
+        if (items.length === 0) {
+          list.innerHTML = `<div style="font-size:11px;color:var(--text-secondary)">所有待办已完成 ✓</div>`;
+        } else {
+          list.innerHTML = items.map((it) => {
+            const pm = PRIO_META[it.priority] || PRIO_META.none;
+            return `<div class="qp-todo-row">
+              <button type="button" class="qp-todo-check" data-todo-done="${esc(it.id)}" style="color:${pm.color}" title="点击完成">○</button>
+              <span class="qp-todo-title">${esc(it.title)}</span>
+              ${it.priority !== "none" ? `<span class="tag-chip" style="color:${pm.color};background:${pm.color}26">${pm.label}</span>` : ""}
+            </div>`;
+          }).join("");
+          list.querySelectorAll("[data-todo-done]").forEach((b) => {
+            b.addEventListener("click", async () => {
+              await apiPost("/api/todos/toggle", { id: b.getAttribute("data-todo-done") });
+              await reload();
+            });
+          });
+        }
+
+        const launch = summary.launchAtLogin || {};
+        document.getElementById("qpLaunchDot").style.background = launch.enabled ? "var(--green)" : "var(--text-tertiary)";
+        document.getElementById("qpLaunchBtn").title = launch.supported
+          ? (launch.enabled ? "已开启开机自启，点击关闭" : "点击开启开机自启")
+          : "仅 Windows 环境支持注册表开机自启";
+      }
+
+      async function reload() {
+        summary = await apiGet("/api/capsule-summary");
+        render();
+      }
+
+      window.__AGYDOCK_QUICKPANEL_RELOAD__ = reload;
+
+      document.getElementById("qpSyncBtn").addEventListener("click", async () => {
+        await apiPost("/api/sync/now", { force: true });
+        await reload();
+      });
+      document.getElementById("qpRefreshBtn").addEventListener("click", async () => {
+        await apiPost("/api/token/refresh", { immediate: true, withSync: Boolean(summary?.sync?.config?.enabled) });
+        await reload();
+      });
+      document.getElementById("qpExpandBtn").addEventListener("click", () => {
+        apiPost("/api/window/show", {});
+      });
+      document.getElementById("qpMainVisibleChk").addEventListener("change", async (e) => {
+        await apiPost("/api/window/toggle-main", { visible: e.target.checked });
+        await reload();
+      });
+      document.querySelectorAll("#qpModeSeg [data-mode]").forEach((b) => {
+        b.addEventListener("click", async () => {
+          await apiPost("/api/window/mode", { windowMode: b.getAttribute("data-mode") });
+          await reload();
+        });
+      });
+      document.querySelectorAll("#qpRangeSeg [data-range]").forEach((b) => {
+        b.addEventListener("click", () => {
+          previewRange = b.getAttribute("data-range");
+          render();
+        });
+      });
+      document.getElementById("qpTokenDetailBtn").addEventListener("click", () => {
+        apiPost("/api/window/show", { section: "token" });
+      });
+      document.getElementById("qpTodoAllBtn").addEventListener("click", () => {
+        apiPost("/api/window/show", { section: "todo" });
+      });
+      document.getElementById("qpLaunchBtn").addEventListener("click", async () => {
+        await apiPost("/api/system/launch-at-login", { enabled: !summary?.launchAtLogin?.enabled });
+        await reload();
+      });
+      document.getElementById("qpSettingsBtn").addEventListener("click", () => {
+        apiPost("/api/window/show", { openSettingsTab: "capsule" });
+      });
+      document.getElementById("qpQuitBtn").addEventListener("click", () => {
+        apiPost("/api/window/quit", {});
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          apiPost("/api/capsule/hover-panel", { action: "close" });
+        }
+      });
+      window.addEventListener("blur", () => {
+        apiPost("/api/capsule/hover-panel", { action: "close" });
+      });
+
+      reload().catch(() => {});
+    })();
+  </script>
+</body>
+</html>

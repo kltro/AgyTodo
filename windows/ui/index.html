@@ -103,13 +103,15 @@
     </main>
   </div>
 
-  <!-- ◐ 设置浮层（外观 | 云同步） -->
-  <div id="settingsPopover" class="popover-panel hidden" role="dialog" aria-label="外观与云同步设置">
+  <!-- ◐ 设置浮层（外观 | 胶囊 | 云同步 | 通用） -->
+  <div id="settingsPopover" class="popover-panel hidden" role="dialog" aria-label="应用设置">
     <div class="popover-header">
       <span class="popover-title">设置</span>
       <div class="seg-control compact">
         <button type="button" class="seg-btn active" data-stab="appearance">外观</button>
+        <button type="button" class="seg-btn" data-stab="capsule">胶囊</button>
         <button type="button" class="seg-btn" data-stab="sync">云同步</button>
+        <button type="button" class="seg-btn" data-stab="general">通用</button>
       </div>
     </div>
 
@@ -175,6 +177,50 @@
       </div>
     </div>
 
+    <div id="settingsCapsulePane" class="popover-pane hidden">
+      <div class="switch-block">
+        <label class="switch-row">
+          <span>最小化时显示迷你 Token 胶囊</span>
+          <input type="checkbox" id="chkMiniCapsule" />
+        </label>
+        <div class="sub-hint">最小化主浮窗后保留悬浮 Token 胶囊条，悬停可弹出快捷控制面板</div>
+      </div>
+
+      <div class="setting-group">
+        <div class="setting-row-head">
+          <span>胶囊显示口径</span>
+          <span class="mono-val" id="capsuleMetricValLabel">—</span>
+        </div>
+        <div class="pill-group" id="capsuleMetricGroup">
+          <button type="button" class="choice-pill" data-cap-metric="todayTotal">今日总</button>
+          <button type="button" class="choice-pill" data-cap-metric="allTotal">累计总</button>
+          <button type="button" class="choice-pill" data-cap-metric="todayNet">今日净</button>
+        </div>
+      </div>
+
+      <div class="hairline soft"></div>
+
+      <div class="switch-block">
+        <label class="switch-row">
+          <span>胶囊附带未完成待办数</span>
+          <input type="checkbox" id="chkCapsuleShowTodoCount" />
+        </label>
+        <div class="sub-hint" id="capsuleTodoCountHint">开启后在总 Token 右侧附带未完成数量</div>
+      </div>
+
+      <div class="switch-block">
+        <label class="switch-row">
+          <span>控制面板显示待办速览</span>
+          <input type="checkbox" id="chkHoverPanelShowTodos" />
+        </label>
+        <div class="sub-hint">悬停迷你胶囊或从托盘打开控制面板时展示高优待办并支持快捷勾选</div>
+      </div>
+
+      <div class="popover-footer">
+        <button type="button" class="btn-secondary-sm" id="btnResetCapsule">恢复默认</button>
+      </div>
+    </div>
+
     <div id="settingsSyncPane" class="popover-pane hidden">
       <label class="switch-row">
         <span>启用 Google Drive 多机同步</span>
@@ -221,6 +267,36 @@
       <div class="sub-hint" id="syncLastText">状态：尚未云同步</div>
       <div id="syncErrBox" class="sync-err-box hidden"></div>
       <div id="discoveredDevicesBox" class="discovered-devices hidden"></div>
+    </div>
+
+    <div id="settingsGeneralPane" class="popover-pane hidden">
+      <div class="switch-block">
+        <label class="switch-row">
+          <span>开机自动启动</span>
+          <input type="checkbox" id="chkWinLaunchAtLogin" />
+        </label>
+        <div class="sub-hint" id="launchAtLoginHint">登录 Windows 后自动启动并常驻系统托盘</div>
+      </div>
+
+      <div class="hairline soft"></div>
+
+      <div class="about-card">
+        <img src="/brand-icon.png" alt="AgyDock" class="about-icon" />
+        <div class="about-meta">
+          <div class="about-title-row">
+            <span class="about-name">AgyDock</span>
+            <span class="badge-pill" id="appVersionBadge">v2.0.0</span>
+          </div>
+          <div class="sub-hint" id="generalDeviceName">当前设备：Windows</div>
+        </div>
+      </div>
+
+      <div class="sync-btn-row">
+        <button type="button" class="btn-secondary-sm" id="btnGeneralDataDir">数据目录</button>
+        <button type="button" class="btn-secondary-sm" id="btnGeneralGitHub">GitHub</button>
+        <div class="header-spacer"></div>
+        <button type="button" class="btn-danger-sm" id="btnGeneralQuit">退出应用</button>
+      </div>
     </div>
   </div>
 
