@@ -495,6 +495,7 @@ final class StatusBarController {
         }
 
         isPanelOpen = true
+        appController.hoverPanelSessionId &+= 1
         refreshAppearance()
         repositionPanel(preserveHorizontalOrigin: false)
 

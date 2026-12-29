@@ -86,6 +86,8 @@ struct HoverControlPanelView: View {
     var onContentSizeChanged: () -> Void
 
     @State private var previewRange: HoverTokenPreviewRange = .today
+    @State private var showDevicePicker: Bool = false
+    @State private var isScopeButtonHovered: Bool = false
 
     private var previewSnapshot: TokenSnapshot {
         tokenStore.globalPreview.snapshot(for: previewRange)
@@ -115,6 +117,9 @@ struct HoverControlPanelView: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 topBar
+                if showDevicePicker && tokenStore.availableDevices.count > 1 {
+                    devicePickerCard
+                }
                 desktopControlCard
                 tokenPreviewCard
                 if appController.hoverPanelShowTodos {
@@ -156,6 +161,17 @@ struct HoverControlPanelView: View {
         .onChange(of: todoStore.showRemoteTodos) { _, _ in
             onContentSizeChanged()
         }
+        .onChange(of: showDevicePicker) { _, _ in
+            onContentSizeChanged()
+        }
+        .onChange(of: appController.hoverPanelSessionId) { _, _ in
+            showDevicePicker = false
+        }
+        .onChange(of: tokenStore.availableDevices.count) { _, count in
+            if count <= 1 {
+                showDevicePicker = false
+            }
+        }
     }
 
     private var topBar: some View {
@@ -165,16 +181,53 @@ struct HoverControlPanelView: View {
             Text("AgyDock")
                 .dockFont(14, weight: .semibold, maxScale: 1.12)
 
-            Text(tokenStore.globalPreview.scopeLabel)
-                .dockFont(10.5, weight: .medium, maxScale: 1.10)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(Color.primary.opacity(0.07))
-                .clipShape(Capsule())
-                .help("当前统计范围：\(tokenStore.globalPreview.scopeLabel)（跟随主界面设备筛选）")
+            if tokenStore.availableDevices.count > 1 {
+                Button {
+                    showDevicePicker.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(tokenStore.globalPreview.scopeLabel)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Image(systemName: showDevicePicker ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 8.5, weight: .semibold))
+                    }
+                    .dockFont(10.5, weight: .medium, maxScale: 1.10)
+                    .foregroundStyle(showDevicePicker ? Color.accentColor : Color.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(
+                        showDevicePicker
+                            ? Color.accentColor.opacity(0.14)
+                            : Color.primary.opacity(isScopeButtonHovered ? 0.11 : 0.07)
+                    )
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(
+                                showDevicePicker ? Color.accentColor.opacity(0.40) : Color.clear,
+                                lineWidth: 0.7
+                            )
+                    )
+                    .clipShape(Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering in
+                    isScopeButtonHovered = hovering
+                }
+                .help("点击切换统计设备（当前：\(tokenStore.globalPreview.scopeLabel)）")
+            } else {
+                Text(tokenStore.globalPreview.scopeLabel)
+                    .dockFont(10.5, weight: .medium, maxScale: 1.10)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.primary.opacity(0.07))
+                    .clipShape(Capsule())
+                    .help("当前统计范围：\(tokenStore.globalPreview.scopeLabel)")
+            }
 
             Spacer(minLength: 6)
 
@@ -225,6 +278,7 @@ struct HoverControlPanelView: View {
             .help("刷新统计（按住 ⌥ 点击可强制全量重扫）")
 
             Button {
+                showDevicePicker = false
                 onDismiss()
                 appController.setMainWindowVisible(true, section: nil, settingsTab: nil, forceActivate: true)
             } label: {
@@ -235,6 +289,107 @@ struct HoverControlPanelView: View {
             }
             .buttonStyle(HoverToolbarIconButtonStyle(restingBackground: true))
             .help("展开主浮窗")
+        }
+    }
+
+    private var devicePickerCard: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                tokenStore.selectedDeviceId = nil
+                showDevicePicker = false
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "desktopcomputer")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(tokenStore.selectedDeviceId == nil ? Color.accentColor : Color.secondary)
+                        .frame(width: 14)
+                    Text("全部设备（合并汇总）")
+                        .dockFont(11.5, weight: tokenStore.selectedDeviceId == nil ? .semibold : .medium, maxScale: 1.10)
+                        .foregroundStyle(tokenStore.selectedDeviceId == nil ? Color.primary : Color.secondary)
+                    Spacer(minLength: 4)
+                    Text("\(tokenStore.availableDevices.count) 台")
+                        .dockFont(10, role: .rounded, maxScale: 1.08)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                    if tokenStore.selectedDeviceId == nil {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: 12)
+                    } else {
+                        Color.clear.frame(width: 12, height: 1)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .frame(maxWidth: .infinity)
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .hoverRowHighlight(cornerRadius: 7)
+
+            Divider().opacity(0.14).padding(.horizontal, 4)
+
+            if tokenStore.availableDevices.count > 5 {
+                ScrollView {
+                    devicePickerRows
+                }
+                .frame(maxHeight: 180)
+            } else {
+                devicePickerRows
+            }
+        }
+        .dockCard(isActive: true, cornerRadius: 12, padding: 8)
+    }
+
+    private var devicePickerRows: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(tokenStore.availableDevices) { dev in
+                let isSelected = tokenStore.selectedDeviceId == dev.id
+                let isWin = dev.platform.lowercased().contains("win")
+                Button {
+                    tokenStore.selectedDeviceId = dev.id
+                    showDevicePicker = false
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: isWin ? "pc" : "desktopcomputer")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                            .frame(width: 14)
+                        Text(dev.name)
+                            .dockFont(11.5, weight: isSelected ? .semibold : .medium, maxScale: 1.10)
+                            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Text(dev.isLocal ? "本机" : dev.platform)
+                            .dockFont(9.5, weight: .medium, maxScale: 1.08)
+                            .foregroundStyle(dev.isLocal ? Color.accentColor : Color.secondary)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(dev.isLocal ? Color.accentColor.opacity(0.13) : Color.primary.opacity(0.06))
+                            .clipShape(Capsule())
+                        Spacer(minLength: 4)
+                        Text("\(dev.conversationCount) 会话")
+                            .dockFont(10, role: .rounded, maxScale: 1.08)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                        if isSelected {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(Color.accentColor)
+                                .frame(width: 12)
+                        } else {
+                            Color.clear.frame(width: 12, height: 1)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .hoverRowHighlight(cornerRadius: 7)
+            }
         }
     }
 

@@ -607,6 +607,10 @@ def run_self_test() -> int:
             assert cap_rem["selectedDeviceId"] == "mac-remote-test"
             assert cap_rem["scopeLabel"] == "远端测试机", f"Unexpected remote scopeLabel: {cap_rem}"
             assert cap_rem["preview"]["all"]["totals"]["totalTokens"] == 5000
+            assert isinstance(cap_rem.get("devices"), list) and len(cap_rem["devices"]) == 2
+            dev_map = {d["id"]: d for d in cap_rem["devices"]}
+            assert dev_map["win-local-test"]["name"] == "本机测试" and dev_map["win-local-test"]["isLocal"] is True
+            assert dev_map["mac-remote-test"]["name"] == "远端测试机" and dev_map["mac-remote-test"]["conversationCount"] == 1
 
             _set_dev("win-local-test")
             with urllib.request.urlopen(f"{srv.url}api/capsule-summary", timeout=5) as rp:

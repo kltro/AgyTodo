@@ -14,6 +14,7 @@
       background: var(--bg-shell);
     }
     .qp-shell {
+      position: relative;
       display: flex;
       flex-direction: column;
       gap: 12px;
@@ -36,15 +37,117 @@
       font-weight: 700;
     }
     .qp-scope {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border: 1px solid transparent;
       font-size: 10.5px;
+      font-weight: 500;
       color: var(--text-secondary);
       background: var(--bg-pill);
       padding: 3px 8px;
       border-radius: 99px;
       max-width: 155px;
+      cursor: default;
+      transition: background 0.14s, color 0.14s, border-color 0.14s;
+    }
+    .qp-scope-text {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+    .qp-scope.interactive {
+      cursor: pointer;
+    }
+    .qp-scope.interactive:hover {
+      background: var(--bg-pill-active);
+      color: var(--text-primary);
+    }
+    .qp-scope.open {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent-border);
+    }
+    .qp-scope-caret {
+      width: 10px;
+      height: 10px;
+      flex-shrink: 0;
+      transition: transform 0.14s;
+    }
+    .qp-scope.open .qp-scope-caret {
+      transform: rotate(180deg);
+    }
+    .qp-device-picker {
+      position: absolute;
+      top: 46px;
+      left: 15px;
+      right: 15px;
+      z-index: 40;
+      max-height: 230px;
+      overflow-y: auto;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-top-hi);
+      border-radius: 12px;
+      padding: 6px;
+      box-shadow: var(--shadow-pop);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .qp-dev-item {
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+    }
+    .qp-dev-item:hover {
+      background: var(--bg-pill);
+      color: var(--text-primary);
+    }
+    .qp-dev-item.active {
+      background: var(--accent-soft);
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+    .qp-dev-name {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .qp-dev-tag {
+      font-size: 9.5px;
+      font-weight: 500;
+      padding: 1px 5px;
+      border-radius: 99px;
+      background: var(--bg-pill);
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+    .qp-dev-tag.local {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .qp-dev-meta {
+      font-size: 10px;
+      color: var(--text-tertiary);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+    .qp-dev-check {
+      width: 13px;
+      height: 13px;
+      color: var(--accent);
+      flex-shrink: 0;
     }
     .qp-card {
       background: var(--bg-card);
@@ -192,7 +295,10 @@
     <div class="qp-top">
       <img src="/brand-icon.png" alt="AgyDock" class="qp-brand-ico" />
       <span class="qp-title">AgyDock</span>
-      <span id="qpScope" class="qp-scope">本机</span>
+      <button type="button" id="qpScope" class="qp-scope" disabled>
+        <span id="qpScopeText" class="qp-scope-text">本机</span>
+        <svg id="qpScopeCaret" class="qp-scope-caret hidden" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5 6 7.5 9 4.5"/></svg>
+      </button>
       <div class="header-spacer"></div>
       <button type="button" id="qpSyncBtn" class="icon-btn hidden" title="立即与 Google Drive 同步" aria-label="立即云同步">
         <svg class="ui-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 12.2h6.9a2.7 2.7 0 0 0 .4-5.36A4 4 0 0 0 4.3 5.9 2.9 2.9 0 0 0 4.6 12.2Z"/></svg>
@@ -204,6 +310,8 @@
         <svg class="ui-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.8h3.7v3.7M13.2 2.8 8.8 7.2M6.5 13.2H2.8V9.5M2.8 13.2l4.4-4.4"/></svg>
       </button>
     </div>
+
+    <div id="qpDevicePicker" class="qp-device-picker hidden" role="listbox" aria-label="切换统计设备"></div>
 
     <div class="qp-card">
       <div class="qp-row">
@@ -227,6 +335,8 @@
         <input type="checkbox" id="qpMiniCapsuleChk" class="dock-switch" />
       </div>
     </div>
+
+    <div id="qpDevicePicker" class="qp-device-picker hidden" role="listbox" aria-label="切换统计设备"></div>
 
     <div class="qp-card">
       <div class="qp-row">
@@ -283,6 +393,7 @@
 
       let previewRange = "today";
       let summary = null;
+      let devicePickerOpen = false;
 
       function esc(str) {
         return String(str ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -383,12 +494,80 @@
         container.innerHTML = html;
       }
 
+      function renderDevicePicker() {
+        const picker = document.getElementById("qpDevicePicker");
+        const scopeBtn = document.getElementById("qpScope");
+        const caretEl = document.getElementById("qpScopeCaret");
+        const devices = summary?.devices || [];
+        const multi = devices.length > 1;
+        const selectedId = summary?.selectedDeviceId || null;
+
+        if (!multi) {
+          devicePickerOpen = false;
+          scopeBtn.disabled = true;
+          scopeBtn.classList.remove("interactive", "open");
+          caretEl.classList.add("hidden");
+          picker.classList.add("hidden");
+          scopeBtn.title = `当前统计范围：${summary?.scopeLabel || "本机"}`;
+          return;
+        }
+
+        scopeBtn.disabled = false;
+        scopeBtn.classList.add("interactive");
+        scopeBtn.classList.toggle("open", devicePickerOpen);
+        caretEl.classList.remove("hidden");
+        scopeBtn.title = `点击切换统计设备（当前：${summary?.scopeLabel || "全部设备"}）`;
+
+        if (!devicePickerOpen) {
+          picker.classList.add("hidden");
+          return;
+        }
+
+        const checkSvg = `<svg class="qp-dev-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.3 6.5 11.3 12.5 4.8"/></svg>`;
+        const emptyCheck = `<span class="qp-dev-check"></span>`;
+        let html = `<button type="button" class="qp-dev-item ${selectedId === null ? "active" : ""}" data-qp-dev="">
+          <span class="qp-dev-name">全部设备（合并汇总）</span>
+          <span class="qp-dev-meta">${devices.length} 台</span>
+          ${selectedId === null ? checkSvg : emptyCheck}
+        </button><div class="hairline soft" style="margin:2px 4px"></div>`;
+
+        devices.forEach((d) => {
+          const isSel = selectedId === d.id;
+          const tagLabel = d.isLocal ? "本机" : (d.platform || "");
+          html += `<button type="button" class="qp-dev-item ${isSel ? "active" : ""}" data-qp-dev="${esc(d.id)}">
+            <span class="qp-dev-name">${esc(d.name)}</span>
+            ${tagLabel ? `<span class="qp-dev-tag ${d.isLocal ? "local" : ""}">${esc(tagLabel)}</span>` : ""}
+            <span class="qp-dev-meta">${Number(d.conversationCount || 0)} 会话</span>
+            ${isSel ? checkSvg : emptyCheck}
+          </button>`;
+        });
+
+        picker.innerHTML = html;
+        picker.classList.remove("hidden");
+        picker.querySelectorAll("[data-qp-dev]").forEach((btn) => {
+          btn.addEventListener("click", async (e) => {
+            e.stopPropagation();
+            const raw = btn.getAttribute("data-qp-dev");
+            const nextDev = raw ? raw : null;
+            setDevicePickerOpen(false);
+            try {
+              await apiPost("/api/prefs", { selectedDeviceId: nextDev });
+            } catch (_) {}
+            await reload();
+          });
+        });
+      }
+
+      function setDevicePickerOpen(open) {
+        devicePickerOpen = Boolean(open) && ((summary?.devices || []).length > 1);
+        renderDevicePicker();
+      }
+
       function render() {
         if (!summary) return;
         applyTheme(summary.prefs);
-        const scopeEl = document.getElementById("qpScope");
-        scopeEl.textContent = summary.scopeLabel || "本机";
-        scopeEl.title = `当前统计范围：${scopeEl.textContent}（跟随主界面设备筛选）`;
+        document.getElementById("qpScopeText").textContent = summary.scopeLabel || "本机";
+        renderDevicePicker();
         const syncBtn = document.getElementById("qpSyncBtn");
         syncBtn.classList.toggle("hidden", !summary.sync?.config?.enabled);
         syncBtn.style.color = summary.sync?.lastSyncError ? "var(--orange)" : "var(--accent)";
@@ -450,6 +629,17 @@
 
       window.__AGYDOCK_QUICKPANEL_RELOAD__ = reload;
 
+      document.getElementById("qpScope").addEventListener("click", (e) => {
+        e.stopPropagation();
+        setDevicePickerOpen(!devicePickerOpen);
+      });
+      document.getElementById("qpDevicePicker").addEventListener("click", (e) => {
+        e.stopPropagation();
+      });
+      document.addEventListener("click", () => {
+        if (devicePickerOpen) setDevicePickerOpen(false);
+      });
+
       document.getElementById("qpSyncBtn").addEventListener("click", async () => {
         await apiPost("/api/sync/now", { force: true });
         await reload();
@@ -500,10 +690,15 @@
 
       document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") {
+          if (devicePickerOpen) {
+            setDevicePickerOpen(false);
+            return;
+          }
           apiPost("/api/capsule/hover-panel", { action: "close" });
         }
       });
       window.addEventListener("blur", () => {
+        setDevicePickerOpen(false);
         apiPost("/api/capsule/hover-panel", { action: "close" });
       });
 

@@ -43,6 +43,7 @@ final class DockAppController: ObservableObject {
 
     @Published var openSettingsRequestCount: Int = 0
     @Published var requestedSettingsTab: String? = nil
+    @Published var hoverPanelSessionId: Int = 0
 
     @Published private(set) var launchAtLoginStatus: SMAppService.Status = .notRegistered
     @Published var launchAtLoginError: String? = nil

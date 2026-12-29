@@ -73,7 +73,7 @@ jobs:
         id: pkg
         shell: pwsh
         run: |
-          $Tag = if ("${{ inputs.tag }}" -ne "") { "${{ inputs.tag }}" } elseif ("$env:GITHUB_REF_NAME" -like "v*") { "$env:GITHUB_REF_NAME" } else { "v2.0.6" }
+          $Tag = if ("${{ inputs.tag }}" -ne "") { "${{ inputs.tag }}" } elseif ("$env:GITHUB_REF_NAME" -like "v*") { "$env:GITHUB_REF_NAME" } else { "v2.0.7" }
           $ZipName = "AgyDock-$Tag-Windows-x64.zip"
           $OutDir = "$env:RUNNER_TEMP\release-assets"
           New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
