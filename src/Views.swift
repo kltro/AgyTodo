@@ -429,9 +429,10 @@ struct AgyDockRootView: View {
             } else {
                 Button {
                     let force = NSEvent.modifierFlags.contains(.option)
-                    tokenStore.refresh(forceFullRescan: force)
-                    if syncManager.config.enabled {
-                        syncManager.syncNow(force: true)
+                    tokenStore.refresh(forceFullRescan: force) {
+                        if syncManager.config.enabled {
+                            syncManager.syncNow(force: true, refreshLocalTokensFirst: false)
+                        }
                     }
                 } label: {
                     Group {
@@ -477,9 +478,12 @@ struct AgyDockRootView: View {
                 Button {
                     store.activeSection = section
                     if section == .token {
-                        tokenStore.refreshIfNeeded()
+                        tokenStore.refreshIfNeeded {
+                            syncManager.syncIfNeeded()
+                        }
+                    } else {
+                        syncManager.syncIfNeeded()
                     }
-                    syncManager.syncIfNeeded()
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: section == .todo ? "checklist" : "chart.bar.xaxis")

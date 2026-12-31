@@ -15,9 +15,16 @@ struct CachedTranscriptEntry: Codable, Equatable, Sendable {
     var byDay: [String: DayTokenBucket]
 }
 
+struct TranscriptScanCursor: Codable, Equatable, Sendable {
+    var offset: UInt64
+    var lastEventTimestamp: Double?
+    var inode: UInt64?
+}
+
 struct TokenCacheFile: Codable {
     var version: Int
     var files: [String: CachedTranscriptEntry]
+    var cursors: [String: TranscriptScanCursor]? = nil
 }
 
 private struct ConversationMeta: Decodable {
@@ -189,6 +196,7 @@ final class TokenStore: ObservableObject {
     private var activeOrigins: [String: (name: String, isLocal: Bool)] = [:]
     private var hasCompletedInitialScan = false
     private var isSyncingSelectedDeviceFallback = false
+    private var pendingScanCompletions: [() -> Void] = []
     private let scanQueue = DispatchQueue(label: "com.agydock.token-scanner", qos: .utility)
 
     init() {
@@ -201,19 +209,28 @@ final class TokenStore: ObservableObject {
         }
     }
 
-    func refreshIfNeeded(minInterval: TimeInterval = TokenStore.autoRefreshInterval) {
-        guard !isScanning else { return }
+    func refreshIfNeeded(minInterval: TimeInterval = TokenStore.autoRefreshInterval, completion: (() -> Void)? = nil) {
+        if isScanning {
+            if let completion {
+                pendingScanCompletions.append(completion)
+            }
+            return
+        }
         if !hasCompletedInitialScan {
-            refresh(forceFullRescan: false)
+            refresh(forceFullRescan: false, completion: completion)
             return
         }
         if let updated = lastUpdatedAt, Date().timeIntervalSince(updated) < minInterval {
+            completion?()
             return
         }
-        refresh(forceFullRescan: false)
+        refresh(forceFullRescan: false, completion: completion)
     }
 
-    func refresh(forceFullRescan: Bool = false) {
+    func refresh(forceFullRescan: Bool = false, completion: (() -> Void)? = nil) {
+        if let completion {
+            pendingScanCompletions.append(completion)
+        }
         guard !isScanning else { return }
         isScanning = true
         lastError = nil
@@ -233,6 +250,11 @@ final class TokenStore: ObservableObject {
                 self.hasCompletedInitialScan = true
                 self.isScanning = false
                 self.rebuildAll()
+                let completions = self.pendingScanCompletions
+                self.pendingScanCompletions.removeAll()
+                for cb in completions {
+                    cb()
+                }
             }
         }
     }
@@ -618,20 +640,24 @@ final class TokenStore: ObservableObject {
         var cumulativePoints: [CumulativePoint]
     }
 
-    private nonisolated static func loadCache(from cacheURL: URL = TokenStore.cacheFileURL) -> [String: CachedTranscriptEntry] {
+    private nonisolated static func loadCache(from cacheURL: URL = TokenStore.cacheFileURL) -> (files: [String: CachedTranscriptEntry], cursors: [String: TranscriptScanCursor]) {
         guard let data = try? Data(contentsOf: cacheURL.resolvingSymlinksInPath()),
               let decoded = try? JSONDecoder().decode(TokenCacheFile.self, from: data),
               decoded.version == cacheVersion else {
-            return [:]
+            return ([:], [:])
         }
-        return decoded.files
+        return (decoded.files, decoded.cursors ?? [:])
     }
 
-    private nonisolated static func saveCache(_ files: [String: CachedTranscriptEntry], to cacheURL: URL = TokenStore.cacheFileURL) {
+    private nonisolated static func saveCache(
+        _ files: [String: CachedTranscriptEntry],
+        cursors: [String: TranscriptScanCursor],
+        to cacheURL: URL = TokenStore.cacheFileURL
+    ) {
         let dirURL = cacheURL.deletingLastPathComponent().resolvingSymlinksInPath()
         try? FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
         let resolvedCacheURL = dirURL.appendingPathComponent(cacheURL.lastPathComponent)
-        let payload = TokenCacheFile(version: cacheVersion, files: files)
+        let payload = TokenCacheFile(version: cacheVersion, files: files, cursors: cursors)
         guard let encoded = try? JSONEncoder().encode(payload) else { return }
         let tmpURL = dirURL.appendingPathComponent(".token_cache.\(ProcessInfo.processInfo.processIdentifier).tmp")
         do {
@@ -651,8 +677,9 @@ final class TokenStore: ObservableObject {
     ) -> ScanResult {
         let fm = FileManager.default
         let codec = DateCodec()
-        let previousCache = forceFullRescan ? [:] : loadCache(from: cacheFileURL)
+        let previous = forceFullRescan ? (files: [String: CachedTranscriptEntry](), cursors: [String: TranscriptScanCursor]()) : loadCache(from: cacheFileURL)
         var nextCache: [String: CachedTranscriptEntry] = [:]
+        var nextCursors: [String: TranscriptScanCursor] = [:]
         var rescanned = 0
         var didChange = forceFullRescan
         var errorMessages: [String] = []
@@ -681,17 +708,52 @@ final class TokenStore: ObservableObject {
                     }
                     let fileSize = (attrs[.size] as? NSNumber)?.uint64Value ?? 0
                     let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+                    let inode = (attrs[.systemFileNumber] as? NSNumber)?.uint64Value
 
-                    if let cached = previousCache[convId],
+                    if let cached = previous.files[convId],
                        cached.fileSize == fileSize,
                        abs(cached.mtime - mtime) < 0.001 {
                         nextCache[convId] = cached
-                    } else {
-                        let byDay = parseTranscriptFile(atPath: logURL.path, codec: codec)
+                        if let cur = previous.cursors[convId] {
+                            nextCursors[convId] = cur
+                        }
+                    } else if !forceFullRescan,
+                              let cached = previous.files[convId],
+                              let cur = previous.cursors[convId],
+                              cur.offset > 0,
+                              fileSize > cached.fileSize,
+                              fileSize >= cur.offset,
+                              (cur.inode == nil || inode == nil || cur.inode == inode) {
+                        let parsed = parseTranscriptFile(
+                            atPath: logURL.path,
+                            codec: codec,
+                            initialByDay: cached.byDay,
+                            startOffset: cur.offset,
+                            initialLastEventDate: cur.lastEventTimestamp.map { Date(timeIntervalSince1970: $0) }
+                        )
                         nextCache[convId] = CachedTranscriptEntry(
                             mtime: mtime,
                             fileSize: fileSize,
-                            byDay: byDay
+                            byDay: parsed.byDay
+                        )
+                        nextCursors[convId] = TranscriptScanCursor(
+                            offset: parsed.nextOffset,
+                            lastEventTimestamp: parsed.lastEventDate?.timeIntervalSince1970,
+                            inode: inode
+                        )
+                        rescanned += 1
+                        didChange = true
+                    } else {
+                        let parsed = parseTranscriptFile(atPath: logURL.path, codec: codec)
+                        nextCache[convId] = CachedTranscriptEntry(
+                            mtime: mtime,
+                            fileSize: fileSize,
+                            byDay: parsed.byDay
+                        )
+                        nextCursors[convId] = TranscriptScanCursor(
+                            offset: parsed.nextOffset,
+                            lastEventTimestamp: parsed.lastEventDate?.timeIntervalSince1970,
+                            inode: inode
                         )
                         rescanned += 1
                         didChange = true
@@ -702,11 +764,11 @@ final class TokenStore: ObservableObject {
             }
         }
 
-        if nextCache.count != previousCache.count {
+        if nextCache.count != previous.files.count || nextCursors.count != previous.cursors.count {
             didChange = true
         }
         if didChange {
-            saveCache(nextCache, to: cacheFileURL)
+            saveCache(nextCache, cursors: nextCursors, to: cacheFileURL)
         }
 
         let metaResult = loadConversationMetadata(dbURL: summaryDBURL)
@@ -763,12 +825,31 @@ final class TokenStore: ObservableObject {
         return total
     }
 
-    private nonisolated static func parseTranscriptFile(atPath path: String, codec: DateCodec) -> [String: DayTokenBucket] {
-        guard let file = fopen(path, "r") else { return [:] }
+    private nonisolated static func parseTranscriptFile(
+        atPath path: String,
+        codec: DateCodec,
+        initialByDay: [String: DayTokenBucket] = [:],
+        startOffset: UInt64 = 0,
+        initialLastEventDate: Date? = nil
+    ) -> (byDay: [String: DayTokenBucket], nextOffset: UInt64, lastEventDate: Date?) {
+        guard let file = fopen(path, "r") else {
+            return (initialByDay, startOffset, initialLastEventDate)
+        }
         defer { fclose(file) }
 
-        var byDay: [String: DayTokenBucket] = [:]
-        var lastEventDate: Date? = nil
+        var byDay = initialByDay
+        var lastEventDate = initialLastEventDate
+        var committedOffset = startOffset
+
+        if startOffset > 0 {
+            if fseeko(file, off_t(startOffset), SEEK_SET) != 0 {
+                rewind(file)
+                byDay = [:]
+                lastEventDate = nil
+                committedOffset = 0
+            }
+        }
+
         var linePtr: UnsafeMutablePointer<CChar>? = nil
         var capacity: Int = 0
         defer {
@@ -783,19 +864,33 @@ final class TokenStore: ObservableObject {
                 break
             }
             guard let ptr = linePtr else { continue }
+            let hasNewline = ptr[length - 1] == CChar(10)
+
             let isPlanner = strstr(ptr, "\"PLANNER_RESPONSE\"") != nil
             let isCheckpoint = !isPlanner && strstr(ptr, "\"CHECKPOINT\"") != nil
             let isUserInput = !isPlanner && !isCheckpoint && strstr(ptr, "\"USER_INPUT\"") != nil
             if !isPlanner && !isCheckpoint && !isUserInput {
-                continue
+                if hasNewline {
+                    committedOffset += UInt64(length)
+                    continue
+                } else {
+                    break
+                }
             }
 
             let data = Data(bytesNoCopy: ptr, count: length, deallocator: .none)
             guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let type = obj["type"] as? String,
                   type == "PLANNER_RESPONSE" || type == "CHECKPOINT" || type == "USER_INPUT" else {
-                continue
+                if hasNewline {
+                    committedOffset += UInt64(length)
+                    continue
+                } else {
+                    break
+                }
             }
+
+            committedOffset += UInt64(length)
 
             let dayKey: String
             var intervalToAdd: ActiveInterval? = nil
@@ -862,7 +957,7 @@ final class TokenStore: ObservableObject {
             byDay[dayKey] = bucket
         }
 
-        return byDay
+        return (byDay, committedOffset, lastEventDate)
     }
 
     private nonisolated static func int64Value(_ raw: Any?) -> Int64 {

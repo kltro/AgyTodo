@@ -255,9 +255,10 @@ struct HoverControlPanelView: View {
 
             Button {
                 let force = NSEvent.modifierFlags.contains(.option)
-                tokenStore.refresh(forceFullRescan: force)
-                if syncManager.config.enabled {
-                    syncManager.syncNow(force: true)
+                tokenStore.refresh(forceFullRescan: force) {
+                    if syncManager.config.enabled {
+                        syncManager.syncNow(force: true, refreshLocalTokensFirst: false)
+                    }
                 }
             } label: {
                 Group {

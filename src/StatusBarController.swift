@@ -489,9 +489,11 @@ final class StatusBarController {
         guard !isPanelOpen else { return }
         appController.refreshLaunchAtLoginStatus()
         todoStore.reloadFromDisk()
-        tokenStore.refreshIfNeeded()
-        if syncManager.config.enabled {
-            syncManager.syncIfNeeded()
+        tokenStore.refreshIfNeeded { [weak self] in
+            guard let self else { return }
+            if self.syncManager.config.enabled {
+                self.syncManager.syncIfNeeded()
+            }
         }
 
         isPanelOpen = true

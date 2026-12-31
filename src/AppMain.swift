@@ -82,9 +82,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if let section {
                 self.store.activeSection = section
                 if section == .token {
-                    self.tokenStore.refreshIfNeeded()
+                    self.tokenStore.refreshIfNeeded { [weak self] in
+                        self?.syncManager.syncIfNeeded()
+                    }
+                } else {
+                    self.syncManager.syncIfNeeded()
                 }
-                self.syncManager.syncIfNeeded()
             }
             if visible {
                 let shouldActivate = forceActivate || (section != nil) || (settingsTab != nil) || (self.store.windowMode != .desktop)
@@ -110,9 +113,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         isWindowReady = true
 
         // 启动时静默刷新一次 Token 汇总，保证最小化胶囊与悬停面板开箱即有最新数值
-        tokenStore.refreshIfNeeded()
-        if syncManager.config.enabled {
-            syncManager.syncIfNeeded(minInterval: 0)
+        tokenStore.refreshIfNeeded { [weak self] in
+            guard let self else { return }
+            if self.syncManager.config.enabled {
+                self.syncManager.syncIfNeeded(minInterval: 0)
+            }
         }
         statusBarController?.refreshAppearance()
     }
@@ -295,9 +300,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
               let section = DockSection(rawValue: raw) else { return }
         store.activeSection = section
         if section == .token {
-            tokenStore.refreshIfNeeded()
+            tokenStore.refreshIfNeeded { [weak self] in
+                self?.syncManager.syncIfNeeded()
+            }
+        } else {
+            syncManager.syncIfNeeded()
         }
-        syncManager.syncIfNeeded()
         showWindow(activateApp: true)
     }
 
@@ -435,9 +443,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         isWindowFocused = true
         updateWindowOpacity(animated: true)
         if store.activeSection == .token {
-            tokenStore.refreshIfNeeded()
+            tokenStore.refreshIfNeeded { [weak self] in
+                self?.syncManager.syncIfNeeded()
+            }
+        } else {
+            syncManager.syncIfNeeded()
         }
-        syncManager.syncIfNeeded()
     }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -742,6 +753,127 @@ private func runV2Verification() -> Int32 {
     fallbackStore.reloadRemoteDeviceSnapshots()
     assert(fallbackStore.selectedDeviceId == nil, "Invalid selectedDeviceId should fall back to nil")
     assert(fallbackStore.globalPreview.all.totals.calls == baselineAllCalls, "Fallback wiped token counts: \(fallbackStore.globalPreview.all.totals.calls) vs \(baselineAllCalls)")
+
+    // 7. 字节偏移增量扫描一致性 + 半截行保护 + 截断回退回归
+    let fm = FileManager.default
+    let incRoot = fm.temporaryDirectory.appendingPathComponent("agydock-inc-test-\(UUID().uuidString)", isDirectory: true)
+    defer { try? fm.removeItem(at: incRoot) }
+    let incBrain = incRoot.appendingPathComponent("brain", isDirectory: true)
+    let incLogs = incBrain.appendingPathComponent("conv-inc-1/.system_generated/logs", isDirectory: true)
+    try? fm.createDirectory(at: incLogs, withIntermediateDirectories: true)
+    let incTranscript = incLogs.appendingPathComponent("transcript.jsonl")
+    let incCache = incRoot.appendingPathComponent("token_cache.json")
+    let fullCache = incRoot.appendingPathComponent("full_cache.json")
+    let missingDB = incRoot.appendingPathComponent("missing.db")
+
+    let chunk1 = """
+    {"type":"USER_INPUT","created_at":"2026-12-31T08:00:00Z"}
+    {"type":"PLANNER_RESPONSE","created_at":"2026-12-31T08:01:00Z","input_tokens":100,"cache_read_tokens":50,"output_tokens":20,"model":"gemini-3","tool_calls":[{"name":"read_file"}]}
+    {"type":"SYSTEM_PING"}
+    
+    """
+    try? chunk1.data(using: .utf8)?.write(to: incTranscript)
+    let scan1 = TokenStore.performScan(forceFullRescan: false, brainRootURL: incBrain, summaryDBURL: missingDB, cacheFileURL: incCache)
+    assert(scan1.rescannedCount == 1, "Initial incremental test scan should parse 1 file")
+
+    // 追加完整事件 + 一条未写完的半截 JSON 行
+    let chunk2 = "{\"type\":\"CHECKPOINT\",\"created_at\":\"2026-12-31T08:02:00Z\",\"input_tokens\":40,\"cache_read_tokens\":10,\"output_tokens\":5}\n{\"type\":\"PLANNER_RESPONSE\",\"created_at\":\"2026-12-31T08:03:00Z\",\"input_tokens\":"
+    if let h = try? FileHandle(forWritingTo: incTranscript) {
+        _ = try? h.seekToEnd()
+        if let d = chunk2.data(using: .utf8) { try? h.write(contentsOf: d) }
+        try? h.close()
+    }
+    let scan2 = TokenStore.performScan(forceFullRescan: false, brainRootURL: incBrain, summaryDBURL: missingDB, cacheFileURL: incCache)
+    assert(scan2.files["conv-inc-1"]?.byDay["2026-12-31"]?.totals.inputTokens == 140, "Partial line should not be counted before completion")
+
+    // 补全半截行并再追加一条事件，校验与全量重扫完全一致（含 activeIntervals）
+    let chunk3 = "30,\"cache_read_tokens\":20,\"output_tokens\":10,\"model\":\"gemini-3\"}\n{\"type\":\"PLANNER_RESPONSE\",\"created_at\":\"2026-12-31T08:04:00Z\",\"input_tokens\":200,\"cache_read_tokens\":300,\"output_tokens\":50,\"model\":\"gemini-3\"}\n"
+    if let h = try? FileHandle(forWritingTo: incTranscript) {
+        _ = try? h.seekToEnd()
+        if let d = chunk3.data(using: .utf8) { try? h.write(contentsOf: d) }
+        try? h.close()
+    }
+    let scan3 = TokenStore.performScan(forceFullRescan: false, brainRootURL: incBrain, summaryDBURL: missingDB, cacheFileURL: incCache)
+    let fullScan = TokenStore.performScan(forceFullRescan: true, brainRootURL: incBrain, summaryDBURL: missingDB, cacheFileURL: fullCache)
+    assert(scan3.files["conv-inc-1"]?.byDay == fullScan.files["conv-inc-1"]?.byDay, "Incremental scan mismatch against full rescan")
+
+    // 截断文件回退全量重扫校验
+    let truncated = "{\"type\":\"PLANNER_RESPONSE\",\"created_at\":\"2026-12-31T09:00:00Z\",\"input_tokens\":77,\"cache_read_tokens\":0,\"output_tokens\":3,\"model\":\"gemini-3\"}\n"
+    try? truncated.data(using: .utf8)?.write(to: incTranscript)
+    let scan4 = TokenStore.performScan(forceFullRescan: false, brainRootURL: incBrain, summaryDBURL: missingDB, cacheFileURL: incCache)
+    assert(scan4.files["conv-inc-1"]?.byDay["2026-12-31"]?.totals.inputTokens == 77, "Truncated transcript should fall back to full rescan")
+    assert(scan4.files["conv-inc-1"]?.byDay["2026-12-31"]?.totals.calls == 1, "Truncated transcript call count mismatch")
+
+    // 8. 扫描完成回调与节流回调回归
+    var throttledDone = false
+    fallbackStore.refreshIfNeeded(minInterval: 3600) {
+        throttledDone = true
+    }
+    assert(throttledDone, "Throttled refreshIfNeeded should invoke completion immediately")
+
+    var refreshDone = false
+    var coalescedDone = false
+    fallbackStore.refresh(forceFullRescan: false) {
+        refreshDone = true
+    }
+    fallbackStore.refreshIfNeeded(minInterval: 0) {
+        coalescedDone = true
+    }
+    let waitDeadline = Date().addingTimeInterval(15)
+    while (!refreshDone || !coalescedDone) && Date() < waitDeadline {
+        RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.02))
+    }
+    assert(refreshDone && coalescedDone, "Pending scan completions did not fire")
+
+    // 9. 快照内容指纹对 updatedAt 脱敏且对数据变更敏感
+    let tokSnap1 = DeviceTokenSnapshot(
+        version: 1,
+        deviceId: "mac-a",
+        deviceName: "Mac A",
+        platform: "macOS",
+        updatedAt: "2026-12-31T08:00:00Z",
+        files: ["conv-1": localEntry],
+        titles: ["conv-1": "Test"],
+        parents: [:]
+    )
+    var tokSnap2 = tokSnap1
+    tokSnap2.updatedAt = "2026-12-31T09:00:00Z"
+    var tokSnap3 = tokSnap1
+    tokSnap3.files["conv-2"] = remoteEntry
+    assert(SyncManager.tokenContentDigest(for: tokSnap1) == SyncManager.tokenContentDigest(for: tokSnap2), "Token digest should ignore updatedAt")
+    assert(SyncManager.tokenContentDigest(for: tokSnap1) != SyncManager.tokenContentDigest(for: tokSnap3), "Token digest should change when files change")
+
+    let todoItem = TodoItem(
+        id: "t1",
+        project: "p",
+        title: "A",
+        priority: .medium,
+        completed: false,
+        summary: "",
+        checklist: [],
+        notes: "",
+        conversationId: "",
+        conversationTitle: "",
+        externalLinks: [],
+        tags: [],
+        createdAt: "2026-12-31T08:00:00Z",
+        updatedAt: "2026-12-31T08:00:00Z"
+    )
+    let todoSnap1 = DeviceTodoSnapshot(
+        version: 1,
+        deviceId: "mac-a",
+        deviceName: "Mac A",
+        platform: "macOS",
+        updatedAt: "2026-12-31T08:00:00Z",
+        items: [todoItem],
+        tombstones: [:]
+    )
+    var todoSnap2 = todoSnap1
+    todoSnap2.updatedAt = "2026-12-31T09:00:00Z"
+    var todoSnap3 = todoSnap1
+    todoSnap3.tombstones["t2"] = "2026-12-31T09:00:00Z"
+    assert(SyncManager.todoContentDigest(for: todoSnap1) == SyncManager.todoContentDigest(for: todoSnap2), "Todo digest should ignore updatedAt")
+    assert(SyncManager.todoContentDigest(for: todoSnap1) != SyncManager.todoContentDigest(for: todoSnap3), "Todo digest should change when tombstones change")
 
     print("V2_VERIFICATION_PASSED version=\(AppMetadata.version)")
     return 0
