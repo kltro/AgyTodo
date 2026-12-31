@@ -738,7 +738,7 @@ enum DockTypography {
 }
 
 enum AppMetadata {
-    static let version = "2.0.7"
+    static let version = "2.0.8"
     static let repoURLString = "https://github.com/kltro/AgyTodo"
 }
 

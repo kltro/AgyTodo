@@ -194,7 +194,7 @@ final class TokenStore: ObservableObject {
     private var activeTitles: [String: String] = [:]
     private var activeParents: [String: String] = [:]
     private var activeOrigins: [String: (name: String, isLocal: Bool)] = [:]
-    private var hasCompletedInitialScan = false
+    private(set) var hasCompletedInitialScan = false
     private var isSyncingSelectedDeviceFallback = false
     private var pendingScanCompletions: [() -> Void] = []
     private let scanQueue = DispatchQueue(label: "com.agydock.token-scanner", qos: .utility)
@@ -724,39 +724,51 @@ final class TokenStore: ObservableObject {
                               fileSize > cached.fileSize,
                               fileSize >= cur.offset,
                               (cur.inode == nil || inode == nil || cur.inode == inode) {
-                        let parsed = parseTranscriptFile(
+                        if let parsed = parseTranscriptFile(
                             atPath: logURL.path,
                             codec: codec,
                             initialByDay: cached.byDay,
                             startOffset: cur.offset,
-                            initialLastEventDate: cur.lastEventTimestamp.map { Date(timeIntervalSince1970: $0) }
-                        )
-                        nextCache[convId] = CachedTranscriptEntry(
-                            mtime: mtime,
-                            fileSize: fileSize,
-                            byDay: parsed.byDay
-                        )
-                        nextCursors[convId] = TranscriptScanCursor(
-                            offset: parsed.nextOffset,
-                            lastEventTimestamp: parsed.lastEventDate?.timeIntervalSince1970,
-                            inode: inode
-                        )
-                        rescanned += 1
-                        didChange = true
+                            initialLastEventDate: cur.lastEventTimestamp.map { Date(timeIntervalSince1970: $0) },
+                            expectedInode: cur.inode
+                        ) {
+                            nextCache[convId] = CachedTranscriptEntry(
+                                mtime: mtime,
+                                fileSize: fileSize,
+                                byDay: parsed.byDay
+                            )
+                            nextCursors[convId] = TranscriptScanCursor(
+                                offset: parsed.nextOffset,
+                                lastEventTimestamp: parsed.lastEventDate?.timeIntervalSince1970,
+                                inode: inode
+                            )
+                            rescanned += 1
+                            didChange = true
+                        } else {
+                            // 临时打开失败时保留旧缓存与旧游标，避免以空结果或错误 fileSize 污染缓存
+                            nextCache[convId] = cached
+                            nextCursors[convId] = cur
+                        }
                     } else {
-                        let parsed = parseTranscriptFile(atPath: logURL.path, codec: codec)
-                        nextCache[convId] = CachedTranscriptEntry(
-                            mtime: mtime,
-                            fileSize: fileSize,
-                            byDay: parsed.byDay
-                        )
-                        nextCursors[convId] = TranscriptScanCursor(
-                            offset: parsed.nextOffset,
-                            lastEventTimestamp: parsed.lastEventDate?.timeIntervalSince1970,
-                            inode: inode
-                        )
-                        rescanned += 1
-                        didChange = true
+                        if let parsed = parseTranscriptFile(atPath: logURL.path, codec: codec) {
+                            nextCache[convId] = CachedTranscriptEntry(
+                                mtime: mtime,
+                                fileSize: fileSize,
+                                byDay: parsed.byDay
+                            )
+                            nextCursors[convId] = TranscriptScanCursor(
+                                offset: parsed.nextOffset,
+                                lastEventTimestamp: parsed.lastEventDate?.timeIntervalSince1970,
+                                inode: inode
+                            )
+                            rescanned += 1
+                            didChange = true
+                        } else if let cached = previous.files[convId] {
+                            nextCache[convId] = cached
+                            if let cur = previous.cursors[convId] {
+                                nextCursors[convId] = cur
+                            }
+                        }
                     }
                 }
             } catch {
@@ -830,10 +842,11 @@ final class TokenStore: ObservableObject {
         codec: DateCodec,
         initialByDay: [String: DayTokenBucket] = [:],
         startOffset: UInt64 = 0,
-        initialLastEventDate: Date? = nil
-    ) -> (byDay: [String: DayTokenBucket], nextOffset: UInt64, lastEventDate: Date?) {
+        initialLastEventDate: Date? = nil,
+        expectedInode: UInt64? = nil
+    ) -> (byDay: [String: DayTokenBucket], nextOffset: UInt64, lastEventDate: Date?)? {
         guard let file = fopen(path, "r") else {
-            return (initialByDay, startOffset, initialLastEventDate)
+            return nil
         }
         defer { fclose(file) }
 
@@ -842,7 +855,13 @@ final class TokenStore: ObservableObject {
         var committedOffset = startOffset
 
         if startOffset > 0 {
-            if fseeko(file, off_t(startOffset), SEEK_SET) != 0 {
+            var st = stat()
+            let fd = fileno(file)
+            let fstatOK = (fd >= 0) && (fstat(fd, &st) == 0)
+            let sizeOK = fstatOK && st.st_size >= 0 && UInt64(st.st_size) >= startOffset
+            let inodeOK = fstatOK && (expectedInode == nil || UInt64(st.st_ino) == expectedInode!)
+            let seekPos = off_t(exactly: startOffset)
+            if !sizeOK || !inodeOK || seekPos == nil || fseeko(file, seekPos!, SEEK_SET) != 0 {
                 rewind(file)
                 byDay = [:]
                 lastEventDate = nil

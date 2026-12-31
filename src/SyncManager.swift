@@ -96,6 +96,7 @@ struct TodoMergeResult: Sendable {
 
 struct SyncUploadState: Codable, Equatable, Sendable {
     var remote: String = ""
+    var deviceId: String? = nil
     var tokenDigest: String? = nil
     var todoDigest: String? = nil
 }
@@ -371,6 +372,8 @@ final class SyncManager: ObservableObject {
     private let syncQueue = DispatchQueue(label: "com.agydock.cloud-sync", qos: .utility)
     private var needsFollowUpSync = false
     private var needsFollowUpForce = false
+    private var needsFollowUpRefreshTokens = false
+    private var needsFollowUpForceUpload = false
     private weak var boundTodoStore: TodoStore?
     private weak var boundTokenStore: TokenStore?
 
@@ -425,7 +428,6 @@ final class SyncManager: ObservableObject {
     func syncIfNeeded(minInterval: TimeInterval = SyncManager.autoSyncInterval) {
         guard config.enabled else { return }
         if isSyncing {
-            needsFollowUpSync = true
             return
         }
         if let last = lastSyncedAt, Date().timeIntervalSince(last) < minInterval {
@@ -436,17 +438,19 @@ final class SyncManager: ObservableObject {
 
     func markLocalTodoMutated() {
         guard config.enabled && config.syncTodos else { return }
-        syncNow(force: true, refreshLocalTokensFirst: false)
+        syncNow(force: true, refreshLocalTokensFirst: false, forceUpload: false)
     }
 
-    func syncNow(force: Bool = true, refreshLocalTokensFirst: Bool? = nil) {
+    func syncNow(force: Bool = true, refreshLocalTokensFirst: Bool? = nil, forceUpload: Bool? = nil) {
         guard config.enabled || force else { return }
         guard boundTodoStore != nil, let tokenStore = boundTokenStore else { return }
+        let effectiveRefresh = (refreshLocalTokensFirst ?? force) || !tokenStore.hasCompletedInitialScan
+        let effectiveForceUpload = forceUpload ?? force
         if isSyncing {
             needsFollowUpSync = true
-            if force {
-                needsFollowUpForce = true
-            }
+            needsFollowUpForce = needsFollowUpForce || force
+            needsFollowUpRefreshTokens = needsFollowUpRefreshTokens || effectiveRefresh
+            needsFollowUpForceUpload = needsFollowUpForceUpload || effectiveForceUpload
             return
         }
         guard let exe = rclonePath ?? Self.detectRcloneExecutable() else {
@@ -464,18 +468,19 @@ final class SyncManager: ObservableObject {
         lastSyncError = nil
         needsFollowUpSync = false
         needsFollowUpForce = false
+        needsFollowUpRefreshTokens = false
+        needsFollowUpForceUpload = false
 
-        let shouldRefreshTokens = refreshLocalTokensFirst ?? force
-        if shouldRefreshTokens || tokenStore.isScanning {
+        if effectiveRefresh || tokenStore.isScanning {
             tokenStore.refresh(forceFullRescan: false) { [weak self] in
-                self?.executeSyncPipeline(executable: exe, force: force)
+                self?.executeSyncPipeline(executable: exe, forceUpload: effectiveForceUpload)
             }
         } else {
-            executeSyncPipeline(executable: exe, force: force)
+            executeSyncPipeline(executable: exe, forceUpload: effectiveForceUpload)
         }
     }
 
-    private func executeSyncPipeline(executable: String, force: Bool) {
+    private func executeSyncPipeline(executable: String, forceUpload: Bool) {
         guard let todoStore = boundTodoStore, let tokenStore = boundTokenStore else {
             isSyncing = false
             return
@@ -489,7 +494,7 @@ final class SyncManager: ObservableObject {
             let outcome = Self.performBidirectionalSync(
                 rcloneExecutable: executable,
                 config: currentConfig,
-                forceUpload: force,
+                forceUpload: forceUpload,
                 localItems: localItems,
                 localTombstones: localTombstones,
                 localTokenSnapshot: localTokenPayload
@@ -509,9 +514,17 @@ final class SyncManager: ObservableObject {
                 }
                 if self.needsFollowUpSync {
                     let nextForce = self.needsFollowUpForce
+                    let nextRefreshTokens = self.needsFollowUpRefreshTokens
+                    let nextForceUpload = self.needsFollowUpForceUpload
                     self.needsFollowUpSync = false
                     self.needsFollowUpForce = false
-                    self.syncNow(force: nextForce, refreshLocalTokensFirst: nextForce)
+                    self.needsFollowUpRefreshTokens = false
+                    self.needsFollowUpForceUpload = false
+                    self.syncNow(
+                        force: nextForce,
+                        refreshLocalTokensFirst: nextRefreshTokens,
+                        forceUpload: nextForceUpload
+                    )
                 }
             }
         }
@@ -597,6 +610,46 @@ final class SyncManager: ObservableObject {
         _ = writeJSONAtomically(state, to: stateURL)
     }
 
+    private final class ParallelSyncAccumulator: @unchecked Sendable {
+        private let lock = NSLock()
+        private var errors: [String] = []
+        private var tokenUploadSucceeded = false
+        private var todoUploadSucceeded = false
+
+        func recordTokenUpload(_ error: String?) {
+            lock.lock()
+            if let error {
+                errors.append(error)
+            } else {
+                tokenUploadSucceeded = true
+            }
+            lock.unlock()
+        }
+
+        func recordTodoUpload(_ error: String?) {
+            lock.lock()
+            if let error {
+                errors.append(error)
+            } else {
+                todoUploadSucceeded = true
+            }
+            lock.unlock()
+        }
+
+        func recordDownload(_ error: String?) {
+            guard let error else { return }
+            lock.lock()
+            errors.append(error)
+            lock.unlock()
+        }
+
+        func snapshot() -> (errors: [String], tokenUploadSucceeded: Bool, todoUploadSucceeded: Bool) {
+            lock.lock()
+            defer { lock.unlock() }
+            return (errors, tokenUploadSucceeded, todoUploadSucceeded)
+        }
+    }
+
     private nonisolated static func performBidirectionalSync(
         rcloneExecutable: String,
         config: SyncConfig,
@@ -610,14 +663,17 @@ final class SyncManager: ObservableObject {
         let remoteBase = config.remote.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
 
         var uploadState = loadUploadState()
-        if uploadState.remote != remoteBase {
-            uploadState = SyncUploadState(remote: remoteBase, tokenDigest: nil, todoDigest: nil)
+        if uploadState.remote != remoteBase || uploadState.deviceId != config.deviceId {
+            uploadState = SyncUploadState(remote: remoteBase, deviceId: config.deviceId, tokenDigest: nil, todoDigest: nil)
         }
+
+        let needsTokenBootstrap = (uploadState.tokenDigest == nil)
+        let needsTodoBootstrap = config.syncTodos && (uploadState.todoDigest == nil)
 
         let localTokenURL = SyncConfigStore.devicesDirURL.appendingPathComponent("\(config.deviceId).json")
         let tokenDigest = tokenContentDigest(for: localTokenSnapshot)
         let shouldUploadToken = forceUpload
-            || uploadState.remote != remoteBase
+            || needsTokenBootstrap
             || uploadState.tokenDigest != tokenDigest
             || !fm.fileExists(atPath: localTokenURL.path)
 
@@ -643,7 +699,7 @@ final class SyncManager: ObservableObject {
             let digest = todoContentDigest(for: localTodoSnapshot)
             todoDigest = digest
             shouldUploadTodo = forceUpload
-                || uploadState.remote != remoteBase
+                || needsTodoBootstrap
                 || uploadState.todoDigest != digest
                 || !fm.fileExists(atPath: localTodoURL.path)
 
@@ -654,32 +710,52 @@ final class SyncManager: ObservableObject {
             }
         }
 
-        // 并行执行互不重叠文件的 rclone 上传与拉取
+        // 冷启动/切换远端/首次开启待办同步时，先顺序执行一次 copyto 引导建目录，
+        // 避免与 rclone copy 并发触发 "directory not found" 或 Google Drive 同名重复文件夹竞态。
+        var tokenAlreadyUploaded = false
+        var todoAlreadyUploaded = false
+
+        if needsTokenBootstrap {
+            if let err = runRclone(
+                executable: rcloneExecutable,
+                args: ["copyto", localTokenURL.path, "\(remoteBase)/devices/\(config.deviceId).json"]
+            ) {
+                return SyncOutcome(mergeResult: nil, error: err)
+            }
+            uploadState.tokenDigest = tokenDigest
+            saveUploadState(uploadState)
+            tokenAlreadyUploaded = true
+        }
+
+        if needsTodoBootstrap, let todoDigest {
+            if let err = runRclone(
+                executable: rcloneExecutable,
+                args: ["copyto", localTodoURL.path, "\(remoteBase)/todos/\(config.deviceId).json"]
+            ) {
+                return SyncOutcome(mergeResult: nil, error: err)
+            }
+            uploadState.todoDigest = todoDigest
+            saveUploadState(uploadState)
+            todoAlreadyUploaded = true
+        }
+
+        // 常规同步并行执行互不重叠文件的 rclone 上传与拉取
         let parallelQueue = DispatchQueue(
             label: "com.agydock.rclone-parallel",
             qos: .utility,
             attributes: .concurrent
         )
         let group = DispatchGroup()
-        let lock = NSLock()
-        var errors: [String] = []
-        var tokenUploadSucceeded = false
-        var todoUploadSucceeded = false
+        let accumulator = ParallelSyncAccumulator()
 
-        if shouldUploadToken {
+        if shouldUploadToken && !tokenAlreadyUploaded {
             group.enter()
             parallelQueue.async {
                 let err = runRclone(
                     executable: rcloneExecutable,
                     args: ["copyto", localTokenURL.path, "\(remoteBase)/devices/\(config.deviceId).json"]
                 )
-                lock.lock()
-                if let err {
-                    errors.append(err)
-                } else {
-                    tokenUploadSucceeded = true
-                }
-                lock.unlock()
+                accumulator.recordTokenUpload(err)
                 group.leave()
             }
         }
@@ -690,29 +766,19 @@ final class SyncManager: ObservableObject {
                 executable: rcloneExecutable,
                 args: ["copy", "\(remoteBase)/devices", SyncConfigStore.devicesDirURL.path, "--exclude", "\(config.deviceId).json"]
             )
-            lock.lock()
-            if let err {
-                errors.append(err)
-            }
-            lock.unlock()
+            accumulator.recordDownload(err)
             group.leave()
         }
 
         if config.syncTodos {
-            if shouldUploadTodo {
+            if shouldUploadTodo && !todoAlreadyUploaded {
                 group.enter()
                 parallelQueue.async {
                     let err = runRclone(
                         executable: rcloneExecutable,
                         args: ["copyto", localTodoURL.path, "\(remoteBase)/todos/\(config.deviceId).json"]
                     )
-                    lock.lock()
-                    if let err {
-                        errors.append(err)
-                    } else {
-                        todoUploadSucceeded = true
-                    }
-                    lock.unlock()
+                    accumulator.recordTodoUpload(err)
                     group.leave()
                 }
             }
@@ -723,28 +789,25 @@ final class SyncManager: ObservableObject {
                     executable: rcloneExecutable,
                     args: ["copy", "\(remoteBase)/todos", SyncConfigStore.todosDirURL.path, "--exclude", "\(config.deviceId).json"]
                 )
-                lock.lock()
-                if let err {
-                    errors.append(err)
-                }
-                lock.unlock()
+                accumulator.recordDownload(err)
                 group.leave()
             }
         }
 
         group.wait()
 
-        if tokenUploadSucceeded {
+        let result = accumulator.snapshot()
+        if result.tokenUploadSucceeded {
             uploadState.tokenDigest = tokenDigest
         }
-        if todoUploadSucceeded, let todoDigest {
+        if result.todoUploadSucceeded, let todoDigest {
             uploadState.todoDigest = todoDigest
         }
-        if tokenUploadSucceeded || todoUploadSucceeded {
+        if result.tokenUploadSucceeded || result.todoUploadSucceeded {
             saveUploadState(uploadState)
         }
 
-        if let firstErr = errors.first {
+        if let firstErr = result.errors.first {
             return SyncOutcome(mergeResult: nil, error: firstErr)
         }
 

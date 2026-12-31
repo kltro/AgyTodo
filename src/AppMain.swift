@@ -754,7 +754,7 @@ private func runV2Verification() -> Int32 {
     assert(fallbackStore.selectedDeviceId == nil, "Invalid selectedDeviceId should fall back to nil")
     assert(fallbackStore.globalPreview.all.totals.calls == baselineAllCalls, "Fallback wiped token counts: \(fallbackStore.globalPreview.all.totals.calls) vs \(baselineAllCalls)")
 
-    // 7. 字节偏移增量扫描一致性 + 半截行保护 + 截断回退回归
+    // 7. 字节偏移增量扫描一致性 + 半截行保护 + 截断/inode替换/不可读回退回归
     let fm = FileManager.default
     let incRoot = fm.temporaryDirectory.appendingPathComponent("agydock-inc-test-\(UUID().uuidString)", isDirectory: true)
     defer { try? fm.removeItem(at: incRoot) }
@@ -766,9 +766,14 @@ private func runV2Verification() -> Int32 {
     let fullCache = incRoot.appendingPathComponent("full_cache.json")
     let missingDB = incRoot.appendingPathComponent("missing.db")
 
+    let isoTestParser = ISO8601DateFormatter()
+    isoTestParser.formatOptions = [.withInternetDateTime]
+    let testAnchorDate = isoTestParser.date(from: "2026-12-31T12:00:00Z") ?? Date()
+    let expectedDay = todayFormatter.string(from: testAnchorDate)
+
     let chunk1 = """
-    {"type":"USER_INPUT","created_at":"2026-12-31T08:00:00Z"}
-    {"type":"PLANNER_RESPONSE","created_at":"2026-12-31T08:01:00Z","input_tokens":100,"cache_read_tokens":50,"output_tokens":20,"model":"gemini-3","tool_calls":[{"name":"read_file"}]}
+    {"type":"USER_INPUT","created_at":"2026-12-31T12:00:00Z"}
+    {"type":"PLANNER_RESPONSE","created_at":"2026-12-31T12:01:00Z","input_tokens":100,"cache_read_tokens":50,"output_tokens":20,"model":"gemini-3","tool_calls":[{"name":"read_file"}]}
     {"type":"SYSTEM_PING"}
     
     """
@@ -777,17 +782,17 @@ private func runV2Verification() -> Int32 {
     assert(scan1.rescannedCount == 1, "Initial incremental test scan should parse 1 file")
 
     // 追加完整事件 + 一条未写完的半截 JSON 行
-    let chunk2 = "{\"type\":\"CHECKPOINT\",\"created_at\":\"2026-12-31T08:02:00Z\",\"input_tokens\":40,\"cache_read_tokens\":10,\"output_tokens\":5}\n{\"type\":\"PLANNER_RESPONSE\",\"created_at\":\"2026-12-31T08:03:00Z\",\"input_tokens\":"
+    let chunk2 = "{\"type\":\"CHECKPOINT\",\"created_at\":\"2026-12-31T12:02:00Z\",\"input_tokens\":40,\"cache_read_tokens\":10,\"output_tokens\":5}\n{\"type\":\"PLANNER_RESPONSE\",\"created_at\":\"2026-12-31T12:03:00Z\",\"input_tokens\":"
     if let h = try? FileHandle(forWritingTo: incTranscript) {
         _ = try? h.seekToEnd()
         if let d = chunk2.data(using: .utf8) { try? h.write(contentsOf: d) }
         try? h.close()
     }
     let scan2 = TokenStore.performScan(forceFullRescan: false, brainRootURL: incBrain, summaryDBURL: missingDB, cacheFileURL: incCache)
-    assert(scan2.files["conv-inc-1"]?.byDay["2026-12-31"]?.totals.inputTokens == 140, "Partial line should not be counted before completion")
+    assert(scan2.files["conv-inc-1"]?.byDay[expectedDay]?.totals.inputTokens == 140, "Partial line should not be counted before completion")
 
     // 补全半截行并再追加一条事件，校验与全量重扫完全一致（含 activeIntervals）
-    let chunk3 = "30,\"cache_read_tokens\":20,\"output_tokens\":10,\"model\":\"gemini-3\"}\n{\"type\":\"PLANNER_RESPONSE\",\"created_at\":\"2026-12-31T08:04:00Z\",\"input_tokens\":200,\"cache_read_tokens\":300,\"output_tokens\":50,\"model\":\"gemini-3\"}\n"
+    let chunk3 = "30,\"cache_read_tokens\":20,\"output_tokens\":10,\"model\":\"gemini-3\"}\n{\"type\":\"PLANNER_RESPONSE\",\"created_at\":\"2026-12-31T12:04:00Z\",\"input_tokens\":200,\"cache_read_tokens\":300,\"output_tokens\":50,\"model\":\"gemini-3\"}\n"
     if let h = try? FileHandle(forWritingTo: incTranscript) {
         _ = try? h.seekToEnd()
         if let d = chunk3.data(using: .utf8) { try? h.write(contentsOf: d) }
@@ -797,12 +802,42 @@ private func runV2Verification() -> Int32 {
     let fullScan = TokenStore.performScan(forceFullRescan: true, brainRootURL: incBrain, summaryDBURL: missingDB, cacheFileURL: fullCache)
     assert(scan3.files["conv-inc-1"]?.byDay == fullScan.files["conv-inc-1"]?.byDay, "Incremental scan mismatch against full rescan")
 
+    // 不同 inode（原子替换为一个更大文件）应触发全量重扫而非按旧偏移续读
+    let replacedURL = incLogs.appendingPathComponent("transcript.replaced.tmp")
+    let replacedContent = String(
+        repeating: "{\"type\":\"PLANNER_RESPONSE\",\"created_at\":\"2026-12-31T13:00:00Z\",\"input_tokens\":10,\"cache_read_tokens\":0,\"output_tokens\":1,\"model\":\"gemini-3\"}\n",
+        count: 8
+    )
+    try? replacedContent.data(using: .utf8)?.write(to: replacedURL)
+    _ = try? fm.replaceItemAt(incTranscript, withItemAt: replacedURL)
+    let scanInode = TokenStore.performScan(forceFullRescan: false, brainRootURL: incBrain, summaryDBURL: missingDB, cacheFileURL: incCache)
+    assert(scanInode.files["conv-inc-1"]?.byDay[expectedDay]?.totals.inputTokens == 80, "Replaced file with new inode should trigger full rescan")
+    assert(scanInode.files["conv-inc-1"]?.byDay[expectedDay]?.totals.calls == 8, "Replaced file call count mismatch")
+
+    // 文件临时不可读（chmod 000）时不能以空结果/新大小覆盖旧缓存，恢复可读后追加事件应正确补扫
+    if (try? fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: incTranscript.path)) != nil {
+        let canReadAsCurrentUser = fm.isReadableFile(atPath: incTranscript.path)
+        if !canReadAsCurrentUser {
+            let scanLocked = TokenStore.performScan(forceFullRescan: false, brainRootURL: incBrain, summaryDBURL: missingDB, cacheFileURL: incCache)
+            assert(scanLocked.files["conv-inc-1"]?.byDay[expectedDay]?.totals.inputTokens == 80, "Unreadable transcript should preserve previous cached bucket")
+        }
+        try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: incTranscript.path)
+        if let h = try? FileHandle(forWritingTo: incTranscript) {
+            _ = try? h.seekToEnd()
+            let extra = "{\"type\":\"PLANNER_RESPONSE\",\"created_at\":\"2026-12-31T13:01:00Z\",\"input_tokens\":25,\"cache_read_tokens\":0,\"output_tokens\":2,\"model\":\"gemini-3\"}\n"
+            if let d = extra.data(using: .utf8) { try? h.write(contentsOf: d) }
+            try? h.close()
+        }
+        let scanUnlocked = TokenStore.performScan(forceFullRescan: false, brainRootURL: incBrain, summaryDBURL: missingDB, cacheFileURL: incCache)
+        assert(scanUnlocked.files["conv-inc-1"]?.byDay[expectedDay]?.totals.inputTokens == 105, "Recovered transcript should catch up missed events")
+    }
+
     // 截断文件回退全量重扫校验
-    let truncated = "{\"type\":\"PLANNER_RESPONSE\",\"created_at\":\"2026-12-31T09:00:00Z\",\"input_tokens\":77,\"cache_read_tokens\":0,\"output_tokens\":3,\"model\":\"gemini-3\"}\n"
+    let truncated = "{\"type\":\"PLANNER_RESPONSE\",\"created_at\":\"2026-12-31T14:00:00Z\",\"input_tokens\":77,\"cache_read_tokens\":0,\"output_tokens\":3,\"model\":\"gemini-3\"}\n"
     try? truncated.data(using: .utf8)?.write(to: incTranscript)
     let scan4 = TokenStore.performScan(forceFullRescan: false, brainRootURL: incBrain, summaryDBURL: missingDB, cacheFileURL: incCache)
-    assert(scan4.files["conv-inc-1"]?.byDay["2026-12-31"]?.totals.inputTokens == 77, "Truncated transcript should fall back to full rescan")
-    assert(scan4.files["conv-inc-1"]?.byDay["2026-12-31"]?.totals.calls == 1, "Truncated transcript call count mismatch")
+    assert(scan4.files["conv-inc-1"]?.byDay[expectedDay]?.totals.inputTokens == 77, "Truncated transcript should fall back to full rescan")
+    assert(scan4.files["conv-inc-1"]?.byDay[expectedDay]?.totals.calls == 1, "Truncated transcript call count mismatch")
 
     // 8. 扫描完成回调与节流回调回归
     var throttledDone = false
@@ -825,7 +860,7 @@ private func runV2Verification() -> Int32 {
     }
     assert(refreshDone && coalescedDone, "Pending scan completions did not fire")
 
-    // 9. 快照内容指纹对 updatedAt 脱敏且对数据变更敏感
+    // 9. 快照内容指纹对 updatedAt 脱敏且对数据变更敏感 + SyncUploadState 兼容性
     let tokSnap1 = DeviceTokenSnapshot(
         version: 1,
         deviceId: "mac-a",
@@ -874,6 +909,11 @@ private func runV2Verification() -> Int32 {
     todoSnap3.tombstones["t2"] = "2026-12-31T09:00:00Z"
     assert(SyncManager.todoContentDigest(for: todoSnap1) == SyncManager.todoContentDigest(for: todoSnap2), "Todo digest should ignore updatedAt")
     assert(SyncManager.todoContentDigest(for: todoSnap1) != SyncManager.todoContentDigest(for: todoSnap3), "Todo digest should change when tombstones change")
+
+    let legacyUploadJSON = Data("{\"remote\":\"gdrive:AgyDockSync\",\"tokenDigest\":\"abc\"}".utf8)
+    let decodedLegacyUpload = try? JSONDecoder().decode(SyncUploadState.self, from: legacyUploadJSON)
+    assert(decodedLegacyUpload?.remote == "gdrive:AgyDockSync" && decodedLegacyUpload?.deviceId == nil && decodedLegacyUpload?.tokenDigest == "abc", "Legacy SyncUploadState without deviceId should decode cleanly")
+    testSync.syncIfNeeded(minInterval: 0)
 
     print("V2_VERIFICATION_PASSED version=\(AppMetadata.version)")
     return 0
